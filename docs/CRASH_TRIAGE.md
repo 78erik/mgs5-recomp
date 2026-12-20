@@ -27,7 +27,7 @@
 
 ## Open Issues — ReXGlue runtime (Fase 2C)
 
-- **Texturas corrompidas na cutscene inicial:** cena de abertura antes do hospital exibe texturas bugadas; a cena 3D do hospital renderiza corretamente. Sem warnings/erros `gpu` no log do ReXGlue; suspeita de tradução silenciosa de formato/tiling/render target específico da cena. Investigar com `gpu.xenos.dump_shaders`, capturas controladas e comparação de frames; capturas do trecho em `G:\pro\recomp\capturas\`.
+- **Texturas na cutscene inicial (a confirmar):** o usuário relatou texturas bugadas na cutscene inicial, mas a cena 3D do hospital renderiza corretamente. Capturas controladas do Release (`capturas\release\`, frames 1200–5700) mostram sequência vermelha estilizada e créditos sobre cena fortemente desfocada, com foco nítido no hospital em `frame_04950.png` — o desfoque parece efeito cinematográfico intencional; sem warnings/erros `gpu` no log. Confirmar com o usuário o trecho exato e, se necessário, investigar com dump de shaders/texturas em capturas de maior frequência.
 - **Baixo FPS / CPU alta no Debug:** build Debug do projeto ReXGlue (`-O0`) fica em ~7–12 fps nas cenas 3D mais pesadas; build Release (`--config Release`) iniciado em `G:\tools\rexglue_mgs5` para validação de desempenho.
 - **Input:** controle USB real validado até user 0 (`sdl3,xinput` + `gamecontrollerdb.txt`); falta validar botões/sticks no jogo e o right stick da missão.
 

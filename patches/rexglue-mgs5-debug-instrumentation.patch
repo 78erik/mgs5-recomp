@@ -192,7 +192,7 @@ index 5d8983cd..7ebc36af 100644
      case DXGI_ERROR_DEVICE_REMOVED:
        return PaintResult::kGPULostExternally;
 diff --git a/src/xam/xam_input.cpp b/src/xam/xam_input.cpp
-index 1d672e7b..c08ff99e 100644
+index 1d672e7b..8fd28419 100644
 --- a/src/xam/xam_input.cpp
 +++ b/src/xam/xam_input.cpp
 @@ -9,6 +9,10 @@
@@ -206,51 +206,55 @@ index 1d672e7b..c08ff99e 100644
  #include <rex/ppc/hook.h>
  #include <rex/hid/input_system.h>
  #include <rex/xam/input.h>
-@@ -106,6 +110,63 @@ u32 XamInputGetCapabilitiesEx_entry(u32 unk, u32 user_index, u32 flags,
+@@ -106,6 +110,77 @@ u32 XamInputGetCapabilitiesEx_entry(u32 unk, u32 user_index, u32 flags,
    return kernel::X_ERROR_SUCCESS;
  }
  
 +
 +namespace {
 +
-+struct TestAutoAConfig {
++struct TestAutoButtonConfig {
 +  bool enabled = false;
 +  u64 start_ms = 0;
 +  u64 period_ms = 0;
 +  u64 hold_ms = 250;
 +  u64 count = 0;
++  u16 mask = 0;
 +};
 +
-+TestAutoAConfig LoadTestAutoA() {
-+  TestAutoAConfig cfg;
-+  auto read_env = [](const char* name) -> std::string {
++TestAutoButtonConfig LoadTestAutoButton(const char* prefix, u16 default_mask) {
++  TestAutoButtonConfig cfg;
++  cfg.mask = default_mask;
++  auto read_env = [prefix](const char* suffix) -> std::string {
++    const std::string name = std::string(prefix) + suffix;
 +    char* raw = nullptr;
 +    size_t raw_len = 0;
 +    std::string value;
-+    if (_dupenv_s(&raw, &raw_len, name) == 0 && raw) {
++    if (_dupenv_s(&raw, &raw_len, name.c_str()) == 0 && raw) {
 +      value = raw;
 +      std::free(raw);
 +    }
 +    return value;
 +  };
-+  const std::string start = read_env("REX_TEST_AUTO_A_START_MS");
-+  const std::string period = read_env("REX_TEST_AUTO_A_PERIOD_MS");
++  const std::string start = read_env("START_MS");
++  const std::string period = read_env("PERIOD_MS");
 +  if (period.empty()) return cfg;
 +  cfg.enabled = true;
 +  cfg.start_ms = start.empty() ? 0 : std::strtoull(start.c_str(), nullptr, 10);
 +  cfg.period_ms = std::strtoull(period.c_str(), nullptr, 10);
-+  const std::string hold = read_env("REX_TEST_AUTO_A_HOLD_MS");
++  const std::string hold = read_env("HOLD_MS");
 +  if (!hold.empty()) cfg.hold_ms = std::strtoull(hold.c_str(), nullptr, 10);
-+  const std::string count = read_env("REX_TEST_AUTO_A_COUNT");
++  const std::string count = read_env("COUNT");
 +  if (!count.empty()) cfg.count = std::strtoull(count.c_str(), nullptr, 10);
++  const std::string mask = read_env("MASK");
++  if (!mask.empty()) cfg.mask = static_cast<u16>(std::strtoull(mask.c_str(), nullptr, 16));
 +  if (cfg.period_ms == 0) cfg.enabled = false;
 +  return cfg;
 +}
 +
-+void ApplyTestAutoA(X_INPUT_STATE* out) {
-+  static const TestAutoAConfig cfg = LoadTestAutoA();
++void ApplyTestAutoButton(X_INPUT_STATE* out, const TestAutoButtonConfig& cfg,
++                         const std::chrono::steady_clock::time_point& t0, const char* tag) {
 +  if (!cfg.enabled || !out) return;
-+  static const auto t0 = std::chrono::steady_clock::now();
 +  const u64 elapsed = static_cast<u64>(
 +      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
 +          .count());
@@ -260,9 +264,19 @@ index 1d672e7b..c08ff99e 100644
 +  const u64 phase = rel % cfg.period_ms;
 +  if (cfg.count && cycle >= cfg.count) return;
 +  if (phase >= cfg.hold_ms) return;
-+  const u16 buttons = static_cast<u16>(out->gamepad.buttons.Get() | rex::xam::kXInputGamepadA);
++  const u16 buttons = static_cast<u16>(out->gamepad.buttons.Get() | cfg.mask);
 +  out->gamepad.buttons.Set(buttons);
-+  REXXAM_TRACE("REX_TEST_AUTO_A injected A (elapsed={} cycle={})", elapsed, cycle);
++  REXXAM_TRACE("{} injected mask {:#x} (elapsed={} cycle={})", tag, cfg.mask, elapsed, cycle);
++}
++
++void ApplyTestAutoInput(X_INPUT_STATE* out) {
++  static const auto t0 = std::chrono::steady_clock::now();
++  static const TestAutoButtonConfig cfg_a = LoadTestAutoButton("REX_TEST_AUTO_A_", rex::xam::kXInputGamepadA);
++  static const TestAutoButtonConfig cfg_b = LoadTestAutoButton("REX_TEST_AUTO_B_", rex::xam::kXInputGamepadStart);
++  static const TestAutoButtonConfig cfg_c = LoadTestAutoButton("REX_TEST_AUTO_C_", rex::xam::kXInputGamepadA);
++  ApplyTestAutoButton(out, cfg_a, t0, "REX_TEST_AUTO_A");
++  ApplyTestAutoButton(out, cfg_b, t0, "REX_TEST_AUTO_B");
++  ApplyTestAutoButton(out, cfg_c, t0, "REX_TEST_AUTO_C");
 +}
 +
 +}  // namespace
@@ -270,11 +284,11 @@ index 1d672e7b..c08ff99e 100644
  u32 XamInputGetState_entry(u32 user_index, u32 flags, GuestPtrT<X_INPUT_STATE> input_state) {
    if (CurrentXAM().CountInputStateCall() <= 5) {
      REXXAM_TRACE("XAM XamInputGetState called: user={}, flags=0x{:X}", static_cast<u32>(user_index),
-@@ -128,6 +189,7 @@ u32 XamInputGetState_entry(u32 user_index, u32 flags, GuestPtrT<X_INPUT_STATE> i
+@@ -128,6 +203,7 @@ u32 XamInputGetState_entry(u32 user_index, u32 flags, GuestPtrT<X_INPUT_STATE> i
    if (input_state) {
      X_INPUT_STATE* out = input_state;
      *out = ToXInputState(*result);
-+    ApplyTestAutoA(out);
++    ApplyTestAutoInput(out);
    }
    return kernel::X_ERROR_SUCCESS;
  }
