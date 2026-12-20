@@ -1,0 +1,92 @@
+diff --git a/include/rex/kernel/guest_allocator.h b/include/rex/kernel/guest_allocator.h
+index 7ac5ac19..67380659 100644
+--- a/include/rex/kernel/guest_allocator.h
++++ b/include/rex/kernel/guest_allocator.h
+@@ -206,6 +206,14 @@ class REX_KERNEL_API WorkspaceHeap : public ITitleWorkspace, public NonCopyable
+   /** Returns the bytes held by live blocks. */
+   [[nodiscard]] u32 GetAllocated() const;
+ 
++  /**
++   * Replaces the committed workspace range while keeping this object alive, so references held by
++   * other modules (XAM) remain valid.
++   *
++   * @return Ok, or an error when the new range cannot be committed.
++   */
++  [[nodiscard]] Result<void> Reinitialize(u32 size);
++
+   /**
+    * Allocates bytes from the workspace.
+    *
+diff --git a/src/kernel/process.cpp b/src/kernel/process.cpp
+index 57363c92..a3146c77 100644
+--- a/src/kernel/process.cpp
++++ b/src/kernel/process.cpp
+@@ -163,13 +163,20 @@ void kernel::TitleState::DestroySubsystems() {
+ }
+ 
+ void kernel::TitleState::CreateWorkspace(u32 size) {
+-  Result<std::unique_ptr<WorkspaceHeap>> workspace = WorkspaceHeap::Create(*memory_, size);
+-  if (!workspace) {
+-    REXSYS_ERROR("Cannot commit a {:#x} byte title workspace, keeping {:#x} bytes", size,
+-                 workspace_ ? workspace_->GetSize() : 0u);
+-    return;
++  if (workspace_) {
++    if (auto reset = workspace_->Reinitialize(size); !reset) {
++      REXSYS_ERROR("Cannot commit a {:#x} byte title workspace, keeping {:#x} bytes", size,
++                   workspace_->GetSize());
++      return;
++    }
++  } else {
++    Result<std::unique_ptr<WorkspaceHeap>> workspace = WorkspaceHeap::Create(*memory_, size);
++    if (!workspace) {
++      REXSYS_ERROR("Cannot commit a {:#x} byte title workspace, keeping {:#x} bytes", size, 0u);
++      return;
++    }
++    workspace_ = std::move(*workspace);
+   }
+-  workspace_ = std::move(*workspace);
+   if (object_table_) {
+     object_table_->SetWorkspace(workspace_.get());
+   }
+diff --git a/src/kernel/workspace_heap.cpp b/src/kernel/workspace_heap.cpp
+index fa5c54be..77fe2d14 100644
+--- a/src/kernel/workspace_heap.cpp
++++ b/src/kernel/workspace_heap.cpp
+@@ -60,6 +60,23 @@ Result<std::unique_ptr<WorkspaceHeap>> WorkspaceHeap::Create(GuestAddressSpace&
+   return std::make_unique<WorkspaceHeap>(Key{}, memory, base, size);
+ }
+ 
++Result<void> WorkspaceHeap::Reinitialize(u32 size) {
++  std::lock_guard lock(mutex_);
++  BaseHeap* heap = memory_.LookupHeapByType(false, kPageSize4KiB);
++  u32 base = 0;
++  if (!heap ||
++      !heap->Alloc(size, kPageSize4KiB,
++                   kMemoryAllocationReserve | kMemoryAllocationCommit | kMemoryAllocationTitle,
++                   kMemoryProtectRead | kMemoryProtectWrite, true, &base)) {
++    return Err<void>(StatusError(X_STATUS_NO_MEMORY));
++  }
++  memory_.LookupHeap(base_)->Release(base_);
++  base_ = base;
++  size_ = size;
++  ranges_ = std::make_unique<BestFitRangeAllocator>(size);
++  return Ok();
++}
++
+ u32 WorkspaceHeap::ResolveSize(u32 header_size) {
+   if (!header_size) {
+     return kDefaultSize;
+diff --git a/src/xam/xam_enum.cpp b/src/xam/xam_enum.cpp
+index 8a7d9983..a8445edf 100644
+--- a/src/xam/xam_enum.cpp
++++ b/src/xam/xam_enum.cpp
+@@ -39,7 +39,8 @@ using namespace rex::kernel;
+ 
+ u32 EnumerateItems(u32 handle, u32 flags, MappedVoid buffer_ptr, u32* items_returned,
+                    u32 overlapped_ptr) {
+-  REX_ASSERT(flags == 0);
++  // MGS5 passes non-zero enumeration flags; Xenia ignores them and callers only use the items.
++  (void)flags;
+ 
+   if (!CurrentTitle().objects.Get<EnumeratorObject>(handle)) {
+     return kernel::X_ERROR_INVALID_HANDLE;
