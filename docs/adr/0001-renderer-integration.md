@@ -1,0 +1,68 @@
+# ADR 0001 — Estratégia de integração do renderer Xenos (Fase 2B)
+
+- **Status:** Aceito — **Opção B (projeto/runtime ReXGlue como caminho principal)**
+- **Data:** 2026-12-20
+- **Contexto:** Fase 2 (bring-up visual), subfases 2B/2C
+
+## Contexto
+
+O runtime atual (`src/main.cpp` + `src/hle_stubs.cpp`, x86-64 Windows, MSVC C++17) executa o jogo headless até o título e a missão `s10010` (`d85a458`). O seam de GPU atual é apenas um handshake: consome o ring PM4, atende waits/eventos/scratch/interrupções/vblank e trata `VdSwap`/`XE_SWAP` como contador. Nenhum draw, shader, textura ou present real é executado.
+
+O objetivo da Fase 2 é chegar a vídeo real do jogo (título/menu e missão). Há uma pilha completa local em `G:\tools\rexglue-sdk` (ReXGlue SDK v0.11.0):
+
+- `src/gpu/xenos` — command processor PM4, register file, shared memory, pipeline de shaders (uCode → DXBC/DXIL e SPIR-V), caches de textura/render target/pipeline.
+- `src/gpu/xenos/host/d3d12` e `host/vulkan` — drivers de apresentação e providers.
+- Runtime completo (kernel/XAM/FS/UI/input/áudio), codegen próprio (`rexglue codegen`) e `TitleApp` com present thread, overlays e seleção de drivers.
+
+## Opções consideradas
+
+### Opção A — Plugar a GPU do ReXGlue no runtime atual
+- Manter o runtime/HLE atual e o código gerado por XenonRecomp (`generated/mgs5`).
+- Integrar `XenosGraphicsDriverBase`/command processor do ReXGlue via carga de módulo (`rexgpu-xenos-d3d12.dll`), adaptando memória física guest, interrupções/vblank, ring/registradores MMIO, `Vd*`, janela/present loop e a ponte C++17/MSVC atual ↔ SDK compilado em Clang 23/C++23.
+- Prós: preserva o boot já validado e evita recompilar 186k funções.
+- Contras: bastante código de cola e risco de atrito de ABI/estruturas de contexto; runtime separado do SDK.
+
+### Opção B — Migrar o runtime para a base do ReXGlue SDK
+- Usar `rexglue init` + `rexglue codegen` para gerar o código do `Default.xex` na ABI do ReXGlue e construir um projeto `TitleApp` com runtime/HLE/GPU/input/UI/áudio do SDK.
+- Prós: renderer, present thread, shader cache, input/UI e caminhos multiplataforma já integrados; menos código proprietário de cola.
+- Contras: recompilar ~186k funções (tempo/memória de build); validar se o HLE/codegen do ReXGlue cobre o boot de MGS5 sem regressões; peculiaridades do título podem exigir correções no SDK.
+
+## Decisão
+
+**Adotar a Opção B** como caminho principal da Fase 2+: usar um projeto ReXGlue para o MGS5 e evoluir runtime/HLE/renderer a partir dele. O runtime custom atual (`src/hle_stubs.cpp`) permanece como referência de comportamento e fallback de comparação (marcadores de boot, fluxo Lua, checagens de conteúdo), sem investir na integração da Opção A.
+
+## Evidências do spike 2B/M2 (2026-12-20)
+
+### Ambiente e build
+- Vulkan SDK 1.4.370.0 capturado manualmente em `G:\VulkanSDK\1.4.370.0` (instalador exigia elevação de admin). Foi necessário backportar em `vulkan_beta.h` as definições de `VK_KHR_portability_subset` (`VkPhysicalDevicePortabilitySubsetFeaturesKHR` e `VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR`), removidas nos headers 1.4.370 mas referenciadas pelo ReXGlue v0.11.
+- Submódulos `excrypt`, `tomlplusplus`, `tracy` e `tlsf` estavam vazios; populados manualmente nos commits registrados.
+- ReXGlue SDK v0.11.0 compilado com Clang 23.1.5 e Ninja Multi-Config (Release), `REXGLUE_BUILD_TESTS=OFF`, `REXGLUE_ENABLE_TRACY=OFF`; instalado em `G:\tools\rexglue-sdk\out\install\win-amd64`.
+- **M1 concluído:** smoke `tools/gpu_smoke` (D3D12 + DXIL via DXC) abriu janela 1280x720 na Radeon RX550, apresentou 20 frames e gerou `m1.ppm`; pixels centrais/fundo conferem com a interpolação/clear esperados. O SDK instalado também carrega seus módulos (`rexui`, `rexgpu`, `rexkernel`, etc.) com sucesso.
+
+### Projeto ReXGlue MGS5
+- Projeto criado em `G:\tools\rexglue_mgs5` com `rexglue init` a partir do `Default.xex` (game root: pasta interna `Metal Gear Solid V The Phantom Pain`).
+- `rexglue codegen` concluiu com **exit 0** em **1087,8 s (~18 min)**, gerando **1179 arquivos / 608,9 MB** em `generated/default`:
+  - avisos não fatais: função `0x836DD200` com 1.899.873 bytes excedendo `max_file_size_bytes` (1 MiB); branches condicionais não resolvidos `0x84026B28 -> 0x84026B38` e `0x84026B34 -> 0x84026B3C`.
+- Build Debug do projeto (`mgs5.exe`, 594 alvos com PCH) concluiu em **~10 min** (Clang 23, ~15,7 MB de log com warnings de vetorização do simde), gerando executável de 175 MB e copiando as DLLs do SDK.
+
+### Execução e vídeo real (M2 atingido)
+- `mgs5.exe` com `--gpu.driver=d3d12` abriu janela SDL3 fullscreen, criou device/features D3D12 na RX550, traduziu shaders uCode e criou pipelines reais (`Creating graphics pipeline with VS…, PS…`).
+- O driver Xenos executa swaps reais: **600 swaps em ~30 s (~20 fps em Debug)**, front buffers 1280x720 alternando entre `0x1E410000` e `0x1E7A8000`.
+- Captura direta do backbuffer D3D12 (dump PPM temporário via presenter, `REX_DUMP_FRAME`/`REX_DUMP_PATH`) confirmou imagem renderizada pelo jogo:
+  - com `app.user_root` padrão (pasta `user` do executável), o jogo exibe a mensagem **“Game disc has not been installed / To play METAL GEAR SOLID V: THE PHANTOM PAIN, insert disc 1 to install and install the game data.”**;
+  - criando `app.user_root` com a árvore de conteúdo esperada pelo ReXGlue (`<XUID>/<TitleID>/<ContentType>/`): junction `0000000000000000\4B4E085E\00000002 -> ...\game\Metal Gear Solid V The Phantom Pain\4B4E085E\00000002` e `B13EBABEBABEBABE\4B4E085E\00000001 -> ...\4B4E085E\00000001` (arquivos STFS/LIVE/PIRS instalados), o jogo passa da checagem e renderiza a **tela oficial de aviso de save automático** (“This game has an automatic save. A notification will appear on screen when the game is starting. Do not turn the system off during this time.”) com botão **OK**.
+- Isso valida ponta a ponta: runtime ReXGlue + codegen MGS5 + command processor Xenos + tradução de shaders + pipeline D3D12 + apresentação real de UI do jogo.
+
+### Problemas conhecidos / dívidas abertas para 2C
+1. **Crash esporádico de startup no host:** em algumas execuções o `mgs5.exe` (Debug) cai imediatamente após inicializar o device D3D12 com `ACCESS_VIOLATION` em `std::_Container_base12::_Orphan_all` (`mgs5.exe+0x002721dc`, stack com `MSVCP140D.dll`), antes de mapear a memória guest. Ocorreu de forma intermitente (~2 de ~8 execuções); investigar mistura de STL Debug/Release (projeto Debug linkando bibliotecas Release do SDK instalado) ou bug no startup/HLE do SDK.
+2. **Caminho de conteúdo:** hoje o `user_root` com junctions é um workaround de teste; definir no projeto/SDK o mapeamento limpo de `4B4E085E/00000002` (conteúdo instalado) e `00000001` (saves), sem depender de junction manual.
+3. **Input:** `PostMessage` de Space/Return numa janela em segundo plano não fechou o diálogo OK; validar input real (teclado/gamepad, foco da janela ou `hid.mnk_mode`) para prosseguir além da tela inicial.
+4. **Instrumentação local temporária:** o SDK local em `G:\tools\rexglue-sdk` recebeu logs `[dbg-swap]` em `command_processor.cpp` e dump de frames em `d3d12_presenter.cpp` (`REX_DUMP_FRAME`/`REX_DUMP_PATH`). São ferramentas de diagnóstico locais (não versionadas no repo do jogo) e devem ser removidas ou formalizadas antes do fechamento da fase.
+5. **Build Release e desempenho:** o build Debug levou ~10 min e roda a ~20 fps; avaliar build Release do projeto, tempo de compilação e desempenho.
+
+## Consequências / próximos passos (2C)
+- Corrigir/entender o crash intermitente de startup (prioridade máxima antes de validar fluxos longos).
+- Formalizar o mapeamento de conteúdo instalado (ou documentar/configurar `app.user_root` no projeto) e remover o junction manual.
+- Validar input real (teclado/gamepad) para pressionar OK e observar o próximo estágio do boot (logo/abertura/título) com capturas de frames.
+- Instrumentar/observar o progresso do jogo no runtime ReXGlue (logs de ações/sequências ou hooks) para confirmar boot → título → missão com renderer real.
+- Ao final da fase: remover instrumentação temporária do SDK local, atualizar docs (`PROJECT_STATE`, `HLE_STATUS`, `CRASH_TRIAGE`, `SHADER_LOG`) e versionar/documentar os patches necessários do SDK/scripts de build.
