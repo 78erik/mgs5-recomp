@@ -1,0 +1,183 @@
+# Plano da Fase 2 — Bring-up visual ("primeira missão visível")
+
+**Escopo desta fase:** transformar o runtime x86-64 que hoje roda *headless* (lógica de boot → título → missão `s10010` já validada) em um executável que abre janela, renderiza imagens reais do jogo e permite controlar o prólogo com input real.
+
+**Base atual:** Fase 2A concluída no commit `d85a458` (build Debug, Windows x86-64):
+- Boot → `Seq_Demo_StartTitle` → demo de abertura → título → menu → `GameStart` → `TppMission.Load` (`s10010`) → `Seq_Game_FewDaysLater0` → `Seq_Game_FewDaysLater1` aguardando right stick para cima.
+- GPU atual é apenas *handshake*: consome ring PM4, trata waits/eventos/scratch/interrupções/vblank e `VdSwap` incrementa contador; draws/shader/estado são ignorados (`src/hle_stubs.cpp`, seam de GPU).
+- Ferramentas locais disponíveis: `G:\tools\rexglue-sdk` (inclui `src/gpu/xenos` com host D3D12/Vulkan, command processor, pipeline, shaders), `G:\tools\XenosRecomp`, `G:\tools\XenonRecomp`.
+
+**Fora de escopo (Fase 3+):** áudio real (XMA/XAudio2; fallback atual de 120 updates permanece, só mexer se bloquear a Fase 2), desempenho 60 fps, mundo aberto completo, save completo, online/FOB, cutscenes em vídeo (a menos que apareçam como bloqueio no caminho do título/prólogo), pacotes Android/Switch.
+
+---
+
+## Resumo das subfases
+
+| Subfase | Objetivo | Duração estimada* | Entregável | Critério de saída |
+|---|---|---|---|---|
+| **2A** | Bring-up lógico headless | ✅ concluída | Boot → título → missão `s10010` sem bypass | Validado em `final2` e commitado |
+| **2B** | Fundação do renderer + spike de integração | 1–2 semanas | ADR de arquitetura + janela com clear/triângulo apresentando | Renderer compila/roda no projeto; decisão de integração documentada |
+| **2C** | Command processor Xenos + apresentação de frames | 2–4 semanas | Driver Xenos consumindo o ring real e apresentando `VdSwap` | Primeiro frame real do jogo (logo/boot) visível e capturável em PNG |
+| **2D** | Render 2D/UI: boot, título e menu | 2–4 semanas | Telas iniciais renderizadas | Título e menu visíveis e navegáveis; fluxo até `GameStart` preservado |
+| **2E** | Render 3D da missão `s10010` | 3–6 semanas | Cena 3D do prólogo renderizada | Cutscene e gameplay do prólogo visíveis e interativos |
+| **2F** | Input real, Release e fechamento | 2–3 semanas | Build Release + input host + smoke test visual | Fluxo completo validado em Release, documentado e sem regressões |
+
+\* Estimativa para 1–2 devs; subfases podem se sobrepor (ex.: shaders em paralelo a pipeline/UI). Total aproximado: **10–19 semanas**.
+
+---
+
+## Subfase 2A — Bring-up lógico headless (concluída)
+
+**Entregue:**
+- Runtime + HLE em `src/hle_stubs.cpp`/`src/main.cpp`: kernel/XAM/FS/STFS, memória guest, threads/eventos/timers, timebase, Lua bridge, XInput script, save/content.
+- GPU handshake: ring PM4, vblank 60 Hz, scratch/writeback/eventos/interrupções, `VdSwap` sintético.
+- Boot validado até a missão `s10010` e gameplay interativo (`Seq_Game_FewDaysLater1`), incluindo remoção de bypass do SoundSystem e da injeção Lua de diagnóstico.
+- Docs atualizados e `.gitignore` de artefatos locais.
+
+**Dívidas conhecidas que alimentam 2B–2F:**
+- Sem rasterização, shaders, texturas, render targets ou swapchain/present.
+- Input só por script/env; áudio por fallback; workarounds Lua de brilho e DLC.
+- Debug muito lento (~0,6–1 fps na abertura); `build_rel` parcial.
+- `generated/` e `tools/` fora do git; instrumentação antiga espalhada em `ppc_recomp.545/546...` e prints no HLE.
+
+---
+
+## Subfase 2B — Fundação do renderer e spike de integração
+
+**Objetivo:** decidir e provar como o runtime atual vai renderizar usando a pilha Xenos existente localmente, antes de investir semanas em draws.
+
+**Tarefas:**
+1. **Inventário técnico** de `G:\tools\rexglue-sdk\src\gpu\xenos` (command processor, shared memory, pipeline, host D3D12/Vulkan, shaders) e de `G:\tools\XenosRecomp`; identificar dependências de memória/GPU/kernel e licença.
+2. **Definir arquitetura de integração** (ADR em `docs/`):
+   - Opção A: plugar `xenos` (command processor + driver D3D12/Vulkan) no runtime atual, expondo memória física guest, ring buffer, callbacks `Vd*`/interrupções e storage de shaders.
+   - Opção B: portar o runtime/HLE atual para a base do ReXGlue SDK e reaproveitar também kernel/XAM/renderer.
+   - Critérios: menor risco no boot já validado, esforço de adaptação, suporte D3D12 vs Vulkan, manutenção futura.
+3. **Build do renderer:** compilar a parte necessária do `rexglue-sdk`/`XenosRecomp` (Win x86-64), resolver dependências (DXC, shader compiler, bibliotecas gráficas).
+4. **Spike visual mínimo:** criar janela + device (D3D12 primeiro; Vulkan como alternativa), limpar um render target e apresentar um frame sintético (clear/triângulo) dentro do executável do projeto.
+5. **Harness de captura:** função de dump de framebuffer/RT para PNG/PPM (para inspeção mesmo sem janela visível) e contadores de frames apresentados.
+6. **Orçamento de risco:** levantar limitações conhecidas do XenosRecomp (indexação dinâmica de registradores, constantes inteiras, control flow) e mapear impacto potencial no Fox Engine.
+
+**Entregável:** ADR de arquitetura + build reprodutível do renderer + demo de janela/clear/triângulo a partir do executável do projeto.
+
+**Critério de saída:** frame sintético apresentado em janela e capturável; lista de adaptações necessárias ao runtime atual; estimativa refinada de 2C–2D.
+
+**Riscos:** dependências ocultas do ReXGlue (kernel/APU/threads) puxarem escopo demais → mitigar com spike de tempo fixo (~1 semana) e recorte mínimo da biblioteca; escolha errada de integração → validar com protótipo antes de refatorar.
+
+---
+
+## Subfase 2C — Command processor Xenos + apresentação de frames
+
+**Objetivo:** substituir o handshake atual por um command processor real que consome o ring do jogo, executa draws/estado e apresenta o front buffer no `VdSwap`.
+
+**Tarefas:**
+1. **Integrar o command processor** ao ring buffer atual: packets PM4 reais, indirect buffers, waits/eventos/scratch/interrupções, sincronização CPU↔GPU, writeback e ordem de execução; preservar vblank.
+2. **Memória compartilhada/endianness:** mapear memória física guest para o driver Xenos, translation de endereços, shared memory e EDRAM/resolve.
+3. **Mapear os `Vd*` restantes** (`VdSwap`, `VdInitializeEngines`, `VdGetSystemCommandBuffer`, `VdRetrainEDRAM`, `VdPersistDisplay`, `VdQueryVideoMode` etc.) para o driver, mantendo semântica esperada pelo D3D9 do jogo.
+4. **Swapchain + janela + present:** `XE_SWAP`/`VdSwap` reais apresentando o front buffer; tratar resize/fechamento e pacing de 30/60 Hz; fallback headless opcional para CI.
+5. **Pipeline de shaders:** tradução/recompilação sob demanda dos shaders uCode do jogo (XenosRecomp → HLSL → DXIL/SPIR-V), cache em disco, registro de falhas em `docs/SHADER_LOG.md`.
+6. **Diagnóstico controlado:** contadores de packets/draws, erros de shader, capturas condicionais por marco (sem spam em `.err`).
+
+**Entregável:** driver Xenos ativo no runtime apresentando frames reais do boot/logo.
+
+**Critério de saída:** primeiro frame real do jogo (logo ou clear do boot) é apresentado via `VdSwap` e o dump PNG corresponde ao estado esperado; boot lógico continua sem regressão; handshake fake não é mais necessário.
+
+**Riscos:** tradução de shaders falhar em massa no Fox Engine → priorizar shaders de UI/2D primeiro e usar fallback visual; corrupção de memória/sincronização → manter modo headless comparável e testes de regressão dos marcadores de boot.
+
+---
+
+## Subfase 2D — Render 2D/UI: boot, título e menu
+
+**Objetivo:** obter as primeiras telas reconhecíveis do jogo e validar todo o caminho visual até o menu de título.
+
+**Tarefas:**
+1. **Pipeline 2D/UI:** formatos de textura (tiled/untiled, swizzle, endianness), vertex fetch/declarações, samplers, blending, depth/stencil, scissor/viewport, render targets múltiplos e resolves.
+2. **Shaders de UI/2D:** constantes e variantes usadas por fontes, sprites, vídeos/fundos e transições; corrigir tradutor conforme erros em `SHADER_LOG.md`.
+3. **Occlusion queries/eventos:** substituir respostas fake por queries reais onde o jogo espera resultado de GPU (evitar loops ou culling errado).
+4. **Validação visual por marcos:** capturas automáticas em `Seq_Demo_StartTitle`, prompt de título (`title_sequence.lua:156`), menu de título e pré-`GameStart`; comparar com referência (Xenia/360/PC nativo) apenas como sanity manual.
+5. **Navegação visual:** confirmar que o fluxo com render real continua: título → `Seq_Game_PushStart` → `Seq_Game_TitleMenu` → `Seq_Demo_CheckDlc` → `Seq_Game_ChunkLoading` → `Seq_Game_ChunkInstalled`.
+
+**Entregável:** boot/logos e telas de título/menu renderizadas em janela.
+
+**Critério de saída:** título e menu visíveis, legíveis e navegáveis; transições de tela corretas; fluxo até `GameStart` preservado; lista priorizada de bugs visuais de UI/2D.
+
+**Riscos:** formato de texturas/tiling do Xbox 360 gerar artefatos → usar dumps de textura e casos pequenos; shaders de UI com quirks de precisão → registrar e isolar por shader.
+
+---
+
+## Subfase 2E — Render 3D da missão `s10010`
+
+**Objetivo:** renderizar a cena 3D do prólogo (cutscene e gameplay inicial) e destravar a progressão interativa.
+
+**Tarefas:**
+1. **Pipeline 3D:** conversão de índices/geometria, vertex declarations, texturas 3D/cubemaps/compressed, shadow maps, HDR/EDRAM, resolve, pós-processamento e múltiplos passes.
+2. **Shaders complexos do Fox Engine:** atacar limitações do tradutor (indexação dinâmica de registradores, constantes inteiras, control flow, precisão de ALU/NaN/INF) guiado por `SHADER_LOG.md` e capturas de erro.
+3. **Streaming e memória:** garantir upload/residência de assets/texturas/geometria do prólogo sem OOM/fragmentação; validar tempos de load e mundo visível.
+4. **Iluminação, sombras, transparência e partículas:** corrigir artefatos visuais por ordem de impacto na cena.
+5. **Culling/queries e sincronização:** occlusion queries reais, waits de GPU, eventos, readback de oclusão e predicação.
+6. **Progressão interativa:** enviar right stick para cima em `Seq_Game_FewDaysLater1` (via script primeiro, depois input real em 2F) e validar continuação (`Seq_Demo_FewDaysLater2`, reações NG, próximos passos do prólogo).
+7. **Debug visual:** contadores de draw por passe, wireframe/dump de RT sob flag, comparação de frames entre execuções.
+
+**Entregável:** cutscene inicial (`Seq_Demo_Flashback` → `Seq_Demo_FewDaysLater0`) e gameplay do prólogo (`Seq_Game_FewDaysLater0/1`) renderizados.
+
+**Critério de saída:** missão `s10010` exibe cenário/personagens/texturas com iluminação e UI de gameplay; right stick destrava a sequência; sem crash no caminho; fps medido (mesmo que baixo em Debug).
+
+**Riscos:** shaders complexos do Fox Engine exigirem extensões no tradutor → orçar tempo de correção incremental e manter fallback por shader; pressão de memória/streaming → instrumentar alocações e validar com assets reais; EDRAM/resolve incorreto → validar passes isoladamente com dumps.
+
+---
+
+## Subfase 2F — Input real, Release e fechamento da fase
+
+**Objetivo:** consolidar a Fase 2 em um build utilizável e reproduzível, com input real e smoke test visual automatizado, pronto para a Fase 3.
+
+**Tarefas:**
+1. **Input real Windows:** implementar backend de gamepad (XInput) + teclado em `XamInputGetState` (e consolidar com `hle/src/input_xam.cpp`), com deadzone/mapeamento/gatilhos; manter `MGS_INPUT_SCRIPT`/`MGS_LIVE_INPUT_FILE` como test harness; testar tradução de estado.
+2. **Validar gameplay com input real:** menu de título e right stick em `Seq_Game_FewDaysLater1` usando controle/teclado, sem injeção por script.
+3. **Build Release:** retomar `build_rel` com `-j1/-j2` para evitar OOM; validar boot → título → missão; medir tempos de boot, tempo até título e fps; garantir que logs de diagnóstico não degradem performance.
+4. **Workarounds:** substituir os patches Lua de calibração de brilho e checagem de DLC por HLE/fluxo real (ou justificar formalmente o que permanecer com issue e plano).
+5. **Higiene de diagnóstico:** remover/limitar probes antigos restantes (`ppc_recomp.545/546`, `[DBG Delay]`, `[GPUSTAT]`/`[CANVAS]` verbosos) antes do fechamento; evitar arquivos `.err` gigantes.
+6. **Smoke test automatizado:** driver único que sobe o jogo, confirma marcadores de boot/título/missão, verifica frames não vazios (captura) e registra tempos; executável em CI local.
+7. **Documentação e commit:** atualizar `PROJECT_STATE.md`, `HLE_STATUS.md`, `CRASH_TRIAGE.md`, `SHADER_LOG.md`, `PLATFORM_LOG.md` (estado real) e registrar dívidas para a Fase 3.
+
+**Entregável:** build Release em Windows com input real, captura e smoke test de boot → título → missão.
+
+**Critério de saída da Fase 2:**
+- `mgs5_recomp.exe` (Release) abre janela e apresenta frames reais do jogo.
+- Boot → título → menu navegável com input real → `GameStart` → `TppMission.Load` (`s10010`).
+- Cutscene e gameplay do prólogo visíveis e controláveis; `Seq_Game_FewDaysLater1` avança com right stick real.
+- Sem crash ativo nesse caminho; smoke test visual e documentação atualizados; workarounds temporários removidos ou formalmente justificados.
+- Backlog priorizado e riscos da Fase 3 (áudio XMA/XAudio2, performance, conteúdo) registrados.
+
+**Riscos:** Release lento para compilar/OOM → build incremental com paralelismo baixo e monitoramento de memória; input real divergir do script → manter harness e testes de tradução; regressões tardias de render → smoke tests com capturas por marco.
+
+---
+
+## Marcos (milestones)
+
+| Marco | Subfase | Evidência |
+|---|---|---|
+| **M0** | 2A ✅ | Boot headless até `Seq_Game_FewDaysLater0/1` (commit `d85a458`) |
+| **M1** | 2B | Janela do projeto apresenta clear/triângulo + ADR de integração |
+| **M2** | 2C | Primeiro frame real do jogo via `VdSwap` + dump PNG |
+| **M3** | 2D | Título e menu renderizados e navegáveis |
+| **M4** | 2E | Cutscene/prólogo `s10010` em 3D com gameplay destravado |
+| **M5** | 2F | Release + input real + smoke test visual + docs/commit de fechamento |
+
+---
+
+## Decisões abertas no início de 2B
+
+1. **Integração:** plugar `rexglue-sdk/src/gpu/xenos` no runtime atual (Opção A) ou migrar o runtime para a base ReXGlue (Opção B)?
+2. **Backend primário no Windows:** D3D12 (parece mais direto com `xenos/host/d3d12` + DXC) mantendo Vulkan como alternativa/para ARM64 futura?
+3. **Shaders:** tradução em build-time com cache offline por hash de shader, ou sob demanda em runtime com cache em disco? (Provavelmente runtime + cache, para não exigir capturar todos os shaders do jogo antecipadamente.)
+4. **Política de captura/fallback:** modo headless deve continuar compilando para regressão rápida e CI sem GPU?
+5. **Workarounds de brilho/DLC:** remover já em 2D (dependem de UI/input reais) ou manter até 2F com issue rastreado?
+
+---
+
+## Primeiros passos (semana 1 de 2B)
+
+1. Inspecionar `G:\tools\rexglue-sdk\src\gpu\xenos` e `G:\tools\rexglue-sdk\out\build\win-amd64`; mapear API de entrada (memória física, ring, callbacks, present) e dependências.
+2. Compilar a biblioteca/host de GPU do `rexglue-sdk` local e validar os shaders pré-compilados.
+3. Prototipar janela + device + clear/present (spike M1) fora do jogo, depois acoplado ao executável.
+4. Escrever ADR em `docs/` escolhendo Opção A ou B com estimativa refinada para 2C–2E.
+5. Preparar harness de captura de framebuffer (PNG/PPM) e contadores de swap/frame.
