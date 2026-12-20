@@ -18,3 +18,14 @@ tools/
 # OS
 .DS_Store
 Thumbs.db
+# Local build / temporary artifacts
+build/
+build_rel/
+build_output.txt
+generated_new_tmp/
+generated_regen_tmp/
+generated_warn_tmp/
+triage_loop.ps1
+mgs5_new_tmp.toml
+mgs5_recomp_tmp.toml
+mgs5_warn_tmp.toml
