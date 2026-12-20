@@ -25,6 +25,12 @@
    - Cause: temporary diagnostic `__deilog`/`__seqlog` Lua injection rewriting `demolog.txt` could raise exceptions inside wrappers (e.g., during `Seq_Demo_Flashback` fade).
    - Fix: removed diagnostic Lua script injection entirely from `hle_patch_lua_script`; title/mission flow then proceeds normally.
 
+## Open Issues — ReXGlue runtime (Fase 2C)
+
+- **Texturas corrompidas na cutscene inicial:** cena de abertura antes do hospital exibe texturas bugadas; a cena 3D do hospital renderiza corretamente. Sem warnings/erros `gpu` no log do ReXGlue; suspeita de tradução silenciosa de formato/tiling/render target específico da cena. Investigar com `gpu.xenos.dump_shaders`, capturas controladas e comparação de frames; capturas do trecho em `G:\pro\recomp\capturas\`.
+- **Baixo FPS / CPU alta no Debug:** build Debug do projeto ReXGlue (`-O0`) fica em ~7–12 fps nas cenas 3D mais pesadas; build Release (`--config Release`) iniciado em `G:\tools\rexglue_mgs5` para validação de desempenho.
+- **Input:** controle USB real validado até user 0 (`sdl3,xinput` + `gamecontrollerdb.txt`); falta validar botões/sticks no jogo e o right stick da missão.
+
 ## Remaining Known Limitations
 - Host audio (XAudio2/XMA) and host input are still HLE stubs; boot relies on script input env vars for automated menu/mission driving.
 - Compatibility Lua workarounds for first-run brightness calibration and boot DLC check remain in `hle_patch_lua_inplace`/`hle_patch_lua_text` until real HLE covers those flows.
