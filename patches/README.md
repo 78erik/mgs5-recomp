@@ -23,7 +23,7 @@ Instrumentação de diagnóstico usada na validação; não faz parte da impleme
 
 - `src/gpu/xenos/d3d12/command_processor.cpp`: log `[dbg-swap]` a cada swap (primeiros 10 e depois a cada 100).
 - `src/gpu/xenos/host/d3d12/d3d12_presenter.cpp`: dump de backbuffer D3D12 para PPM via `REX_DUMP_FRAME`/`REX_DUMP_PATH` (usado para capturar frames offscreen).
-- `src/xam/xam_input.cpp`: test harness `REX_TEST_AUTO_A_START_MS/PERIOD_MS/HOLD_MS/COUNT` que injeta botão A em `XamInputGetState` para automação sem roubar foco.
+- `src/xam/xam_input.cpp`: test harness com até três streams independentes (`REX_TEST_AUTO_A/B/C_*`: `START_MS`, `PERIOD_MS`, `HOLD_MS`, `COUNT`, `MASK` hex) que injetam botões em `XamInputGetState` para automação sem roubar foco (ex.: `MASK=1000` = A, `MASK=10` = Start).
 
 ## Build do SDK (Debug + Release)
 

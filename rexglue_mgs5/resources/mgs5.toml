@@ -1,0 +1,18 @@
+# Configuracao padrao do mgs5.exe (copiada ao lado do executavel pelo build).
+# Execute o jogo com o diretorio atual na raiz deste projeto (use run_mgs5.ps1)
+# para que os caminhos relativos abaixo resolvam corretamente.
+
+[app]
+# Cache de shaders/pipelines traduzidos (shaders/shareable/*.xsh, *.d3d12.xpso).
+# Em run quente evita ~13 ms de tradução no boot inicial; não altera FPS sustentado.
+cache_root = "cache"
+user_root = "user"
+
+[title]
+game_root = "../game/Metal Gear Solid V The Phantom Pain/Metal Gear Solid V The Phantom Pain"
+
+[hid]
+# SDL3 cobre Xbox/PlayStation/Switch/8BitDo etc.; XInput cobre controles Xbox e o guide button.
+drivers = "sdl3,xinput"
+# Optional shader/pipeline cache directory (relative to current directory):
+# cache_root = "cache"

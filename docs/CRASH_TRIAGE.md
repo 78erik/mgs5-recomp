@@ -28,7 +28,7 @@
 ## Open Issues — ReXGlue runtime (Fase 2C)
 
 - **Texturas na cutscene inicial (a confirmar):** o usuário relatou texturas bugadas na cutscene inicial, mas a cena 3D do hospital renderiza corretamente. Capturas controladas do Release (`capturas\release\`, frames 1200–5700) mostram sequência vermelha estilizada e créditos sobre cena fortemente desfocada, com foco nítido no hospital em `frame_04950.png` — o desfoque parece efeito cinematográfico intencional; sem warnings/erros `gpu` no log. Confirmar com o usuário o trecho exato e, se necessário, investigar com dump de shaders/texturas em capturas de maior frequência.
-- **Baixo FPS / CPU alta no Debug:** build Debug do projeto ReXGlue (`-O0`) fica em ~7–12 fps nas cenas 3D mais pesadas; build Release (`--config Release`) iniciado em `G:\tools\rexglue_mgs5` para validação de desempenho.
+- **Baixo FPS / CPU alta (Release):** build Release `-O3 -DNDEBUG` fica em ~21,4 fps (vsync) / ~24,1 fps (`--gpu.vsync=false`) na intro, com ~500-600% de CPU (5 threads guest saturadas + 1 apoio; i3-10100F 4c/8t). O gargalo é o código guest recompilado, não o renderer (`GPU Commands` ~18%). Flags de otimização de codegen (`*_as_local`, `forward_stack_stores`) quebraram o boot e foram revertidas; `-march=native` foi descartado por portabilidade (alvo final ARM64). `app.cache_root` foi testado: funciona (67 shaders/80 pipelines em 2/11 ms no warm, ~27 KB), mas FPS fica em 24.11/24.31/24.15 (sem/frio/quente), ou seja, sem ganho sustentado; cache habilitado por padrão para reduzir hitches. Ver ADR 0001 e `SHADER_LOG.md`.
 - **Input:** controle USB real validado até user 0 (`sdl3,xinput` + `gamecontrollerdb.txt`); falta validar botões/sticks no jogo e o right stick da missão.
 
 ## Remaining Known Limitations

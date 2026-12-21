@@ -5,6 +5,22 @@
 **Target:** MGS5: The Phantom Pain (Xbox 360, TU11, `0x4B4E085E`) - offline single-player first.
 **Generated code:** `G:\pro\recomp\generated\mgs5` (734 files, ~605 MB, 186,799 functions; XenonRecomp Phase 1 + post-patches).
 
+## ReXGlue runtime — caminho principal (Fase 2C/2D)
+
+- **Projeto:** `rexglue_mgs5/` (ReXGlue SDK v0.11.0; runtime/HLE do SDK + renderer Xenos D3D12).
+- **Validado no Release:** boot → avisos → título (`PRESS START BUTTON`) → loading →
+  **Prologue: Awakening** (cena 3D do hospital com HUD e glifos de controle), sem erros de GPU.
+  Entrada real USB/XInput reconhecida (`sdl3,xinput` + `gamecontrollerdb.txt`, 580 mappings).
+- **Fixes locais do SDK (patch `patches/rexglue-mgs5-runtime-fixes.patch`):** `WorkspaceHeap::Reinitialize`
+  preservando a referência de `XAMTitle::workspace` e remoção do `REX_ASSERT(flags == 0)` em
+  `XamEnumerate` (accepta flags não-zero).
+- **Instrumentação temporária (remover na limpeza):** `patches/rexglue-mgs5-debug-instrumentation.patch`
+  (`[dbg-swap]`, dump de frames, auto-input `REX_TEST_AUTO_{A,B,C}_*`).
+- **Desempenho:** ~21-24 fps no host i3-10100F; gargalo em 5 threads guest. Cache de
+  shaders/pipelines habilitado; flags de codegen arriscadas foram revertidas (ver ADR 0001).
+
+_As seções abaixo descrevem o runtime custom legado (referência/fallback headless)._
+
 ## Latest Runtime Verification (2026-12-20)
 - **Build:** `cmake -S . -B build` + `ninja -C build -j 4` (Windows x86-64 Debug) succeeds.
 - **Boot verified:** engine init -> `Seq_Demo_StartTitle` -> `Seq_Demo_StartHasTitleMission` -> opening demo -> title prompt (`title_sequence.StartPressStartMenu`).

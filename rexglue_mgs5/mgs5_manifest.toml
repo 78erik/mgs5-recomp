@@ -1,0 +1,15 @@
+# MGS5: The Phantom Pain (Xbox 360, TU11) — projeto ReXGlue
+#
+# Caminhos relativos à pasta deste manifesto. O XEX e os dados do jogo NÃO são
+# versionados (veja .gitignore na raiz do repositório).
+
+[project]
+name = "mgs5"
+sdk_version = "0.11.0"
+game_root = "../game/Metal Gear Solid V The Phantom Pain/Metal Gear Solid V The Phantom Pain"
+hook_sources = ["src"]
+
+[entrypoint]
+file_path = "../game/Metal Gear Solid V The Phantom Pain/Metal Gear Solid V The Phantom Pain/Default.xex"
+out_directory_path = "generated/default"
+includes = []

@@ -1,5 +1,29 @@
 # MGS5 Recomp - Project State
 
+## Caminho atual (Fase 2 — ReXGlue)
+
+- **Runtime principal:** projeto `rexglue_mgs5/` (ReXGlue SDK v0.11.0 + renderer Xenos → D3D12)
+  em `G:\pro\recomp\rexglue_mgs5`; fontes/CMake/manifesto/resources/launcher versionados no repo.
+- **Fluxo verificado no Release (2026-12-20):** boot → diálogos iniciais → logos/créditos/abertura →
+  tela de título (`PRESS START BUTTON`) → Start/A → loading → **Prologue: Awakening** (cena 3D do
+  hospital com HUD "Move camera" e glifos de controle), renderizando nítida e sem erros no log.
+  Capturas fora do git em `capturas/release/` e `capturas/release_menu/`.
+- **Input:** controle USB/XInput validado no host (`sdl3,xinput`, 580 mappings); falta validar
+  right stick/gameplay contínuo. Automação de bring-up usa harness temporário no SDK local.
+- **Desempenho:** ~21,4 fps (vsync) / ~24,1 fps (vsync off) no Release (i3-10100F, 4c/8t);
+  5 threads guest saturadas (~500-600% CPU). `app.cache_root` habilitado (sem ganho de FPS
+  sustentado; evita retradução). Flags de otimização de codegen (`*_as_local` etc.) quebraram
+  o boot e foram revertidas; ver `docs/adr/0001-renderer-integration.md`.
+- **Fixes do SDK (patch a manter):** `patches/rexglue-mgs5-runtime-fixes.patch`
+  (`WorkspaceHeap::Reinitialize`, `XamEnumerate`). Instrumentação temporária em
+  `patches/rexglue-mgs5-debug-instrumentation.patch` (remover na limpeza).
+- **Aberto:** confirmar com o usuário o trecho exato das "texturas bugadas" da abertura (o
+  desfoque dos créditos parece efeito cinematográfico; hospital/prólogo renderiza nítido);
+  otimização profunda de CPU; validação de gameplay contínuo; limpeza da instrumentação.
+
+_O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
+referência/fallback; o estado histórico dele segue abaixo._
+
 ## Current Phase
 Phase 2 bring-up: Windows x86-64 recompiled runtime boots through the opening demo/title screen and enters the first mission (`s10010`).
 

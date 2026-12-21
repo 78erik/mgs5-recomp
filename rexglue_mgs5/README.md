@@ -1,0 +1,114 @@
+# MGS5 Recomp — projeto ReXGlue (Windows x86-64)
+
+Projeto de bring-up da Fase 2 usando o **ReXGlue SDK v0.11.0** (XenonRecomp/ReXGlue) para
+recompilar e executar *Metal Gear Solid V: The Phantom Pain* (Xbox 360, TU11) nativamente
+no host x86-64, com renderer Xenos -> D3D12.
+
+> **Clean-room:** nenhum arquivo proprietário do jogo (XEX, assets, conteúdo instalado,
+> capturas) é versionado aqui. `game/`, `generated/`, `out/`, `user/` e `capturas/` são
+> ignorados pelo git. É necessário ter o dump do jogo localmente em `../game/`.
+
+## O que já funciona
+
+- Boot -> diálogos de sistema -> loading -> tela de título (`PRESS START`).
+- Título -> menu -> carregamento -> **Prologue: Awakening** (cena 3D do hospital, HUD e
+  input de controle) via D3D12/Xenos (Release ~20 fps em i3-10100F, gargalo em 5 threads
+  guest; ver `../docs/adr/0001-renderer-integration.md`).
+- Controle USB/XInput reconhecido (`sdl3,xinput` + banco `gamecontrollerdb.txt`).
+
+## Requisitos
+
+- Windows x86-64, Clang 23 (target MSVC), Ninja, CMake >= 3.25.
+- **ReXGlue SDK v0.11.0** compilado e instalado nos configs **Release e Debug** em
+  `G:/tools/rexglue-sdk/out/install/win-amd64` (ou ajuste `CMAKE_PREFIX_PATH` em
+  `CMakePresets.json` / passe `-DREXSDK_DIR=...`).
+- Vulkan SDK em `VULKAN_SDK` (usado ao configurar/compilar; ver observação sobre headers
+  1.4.370 em `../patches/README.md`).
+- Aplicar o patch de fixes locais do SDK antes de compilar:
+  `git -C <rexglue-sdk> apply ../patches/rexglue-mgs5-runtime-fixes.patch`.
+- Dados do jogo em `../game/Metal Gear Solid V The Phantom Pain/...` (pasta com
+  `Default.xex`) e conteúdo instalado em `../game/Metal Gear Solid V The Phantom Pain/4B4E085E/`.
+- Controle opcional: USB/XInput (testado com controle Xbox 360); teclado também funciona
+  (`hid.mnk_mode=true` mapeia Espaço/Enter etc., veja `docs/reference/cvars.md` do SDK).
+
+## Build
+
+```powershell
+# na pasta deste projeto; Clang/Ninja no PATH e VULKAN_SDK definido para o SDK
+cmake --preset win-amd64
+
+# Primeira vez (quando generated/default/sources.cmake ainda não existe):
+# 1) rode só o codegen (~16 min; gera 1179 arquivos em generated/default)
+cmake --build out/build/win-amd64 --config Release --target mgs5_codegen -j 2
+# 2) reconfigure para o CMake enxergar generated/default/sources.cmake (target mgs5_recompiled)
+cmake --preset win-amd64
+# 3) compile Release (recomendado)
+cmake --build out/build/win-amd64 --config Release --target mgs5 -j 2
+
+# Builds seguintes (manifesto inalterado): só recompila o que mudou
+cmake --build out/build/win-amd64 --config Release --target mgs5 -j 2
+# Debug (opcional; requer SDK Debug instalado)
+cmake --build out/build/win-amd64 --config Debug --target mgs5 -j 2
+```
+
+> **Ordem no primeiro build:** `rexglue_project` inclui `generated/default/sources.cmake`
+> apenas se ele existir no configure. Se você rodar `cmake --build --target mgs5` direto num
+> checkout sem `generated/`, o codegen roda mas o link falha (`kPPCImageConfig` indefinido)
+> porque as fontes geradas não entraram no target. Nesse caso basta rodar o passo 2
+> (`cmake --preset win-amd64`) e compilar de novo; o codegen não é repetido.
+
+O `rexglue codegen` roda automaticamente pelo build quando o manifesto/hooks mudam
+(~18 min para o MGS5; depois reconfigura via `CMAKE_CONFIGURE_DEPENDS` quando a lista de
+fontes muda); depois compila os 1179 arquivos gerados. O executável fica em
+`out/build/win-amd64/<Config>/mgs5.exe` junto com as DLLs do SDK e os resources copiados
+(`mgs5.toml`, `gamecontrollerdb.txt`).
+
+## Executar
+
+```powershell
+.\run_mgs5.ps1                 # Release, tela cheia (padrão)
+.\run_mgs5.ps1 -Windowed       # janela 1280x720
+.\run_mgs5.ps1 -Config Debug   # build Debug
+```
+
+O launcher:
+1. cria os junctions de conteúdo em `user/` (`0000000000000000\4B4E085E\00000002` e
+   `B13EBABEBABEBABE\4B4E085E\00000001` apontando para `../game/.../4B4E085E/...`);
+2. executa o `mgs5.exe` com diretório atual na raiz do projeto (para `user_root = "user"`,
+   `game_root = "../game/..."` e `cache_root = "cache"` resolverem);
+3. limpa variáveis `REX_TEST_AUTO_*` para não interferir no controle real.
+
+`.\run_mgs5.ps1 -SetupOnly` prepara apenas os junctions (sem iniciar o jogo).
+Alternativamente, para executar manualmente, use o diretório atual na raiz do projeto e
+copie `resources/mgs5.toml` e `resources/gamecontrollerdb.txt` ao lado do executável.
+
+O `resources/mgs5.toml` habilita `cache_root = "cache"` (shaders/pipelines D3D12 em
+`cache/shaders/shareable/`). O cache carrega 67 shaders/80 pipelines em ~2/11 ms num run
+quente, mas não aumenta o FPS sustentado (limitado pelas threads guest).
+
+## Test harness de input (automação headless/offscreen)
+
+Instrumentação temporária documentada em `../patches/rexglue-mgs5-debug-instrumentation.patch`
+(não faz parte do build distribuível; remover na limpeza da Fase 2):
+
+- `REX_TEST_AUTO_A_*`, `REX_TEST_AUTO_B_*`, `REX_TEST_AUTO_C_*`
+  (`START_MS`, `PERIOD_MS`, `HOLD_MS`, `COUNT`, `MASK` hex) injetam botões no
+  `XamInputGetState` (ex.: `MASK=1000` = A, `MASK=10` = Start).
+- `REX_DUMP_FRAME`/`REX_DUMP_PATH`: dump do backbuffer D3D12 para PPM em frames
+  escolhidos (usado para capturas offscreen).
+- `[dbg-swap]` no log do driver D3D12 a cada swap (primeiros 10 e depois a cada 100).
+
+O ReXGlue também oferece `--kernel.headless=true` para diálogos de sistema retornarem
+imediatamente sem UI.
+
+## Estado e limitações conhecidas
+
+- Ver `../docs/PROJECT_STATE.md`, `../docs/PHASE2_PLAN.md`, `../docs/CRASH_TRIAGE.md` e
+  `../docs/adr/0001-renderer-integration.md`.
+- Desempenho: Release ~21–24 fps no boot/título/prólogo; 5 threads guest saturadas no
+  i3-10100F. Flags de otimização de codegen (`*_as_local`) quebraram o boot e foram
+  revertidas; `-march=native` não é usado (alvo final é ARM64; portabilidade).
+- O desfoque forte nos créditos da abertura parece efeito cinematográfico da cena; a
+  missão/hospital renderiza nítida.
+- `patches/rexglue-mgs5-runtime-fixes.patch` contém os fixes indispensáveis do SDK para
+  o MGS5 (workspace do XAM e `XamEnumerate`).

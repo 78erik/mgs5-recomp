@@ -30,3 +30,10 @@ mgs5_new_tmp.toml
 mgs5_recomp_tmp.toml
 mgs5_warn_tmp.toml
 capturas/
+
+# ReXGlue project (generated code, local build output and installed user content are never committed)
+rexglue_mgs5/generated/
+rexglue_mgs5/out/
+rexglue_mgs5/user/
+rexglue_mgs5/cache/
+rexglue_mgs5/logs/
