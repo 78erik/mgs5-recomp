@@ -5,19 +5,24 @@
 **Target:** MGS5: The Phantom Pain (Xbox 360, TU11, `0x4B4E085E`) - offline single-player first.
 **Generated code:** `G:\pro\recomp\generated\mgs5` (734 files, ~605 MB, 186,799 functions; XenonRecomp Phase 1 + post-patches).
 
-## ReXGlue runtime — caminho principal (Fase 2C/2D)
+## ReXGlue runtime — caminho principal (Fase 2C/2D/2E)
 
 - **Projeto:** `rexglue_mgs5/` (ReXGlue SDK v0.11.0; runtime/HLE do SDK + renderer Xenos D3D12).
-- **Validado no Release:** boot → avisos → título (`PRESS START BUTTON`) → loading →
-  **Prologue: Awakening** (cena 3D do hospital com HUD e glifos de controle), sem erros de GPU.
-  Entrada real USB/XInput reconhecida (`sdl3,xinput` + `gamecontrollerdb.txt`, 580 mappings).
+- **Validado no Release:** boot → avisos → título (`PRESS START BUTTON`) → perfil
+  (`XamShowKeyboardUI`/aniversário) → cutscene → customização de avatar (`Use this avatar? → Yes`)
+  → loading → **Prologue: Awakening** (hospital/cutscene/visão em primeira pessoa no quarto), sem
+  erros de GPU/crash. Save persistente em `user/.../00000001/TPP_SAVE_DATA`.
+- **Input:** controle USB/XInput reconhecido (`sdl3,xinput` + `gamecontrollerdb.txt`, 580 mappings);
+  right stick/câmera, perfil e avatar validados via harness temporário (removido na limpeza).
 - **Fixes locais do SDK (patch `patches/rexglue-mgs5-runtime-fixes.patch`):** `WorkspaceHeap::Reinitialize`
   preservando a referência de `XAMTitle::workspace` e remoção do `REX_ASSERT(flags == 0)` em
-  `XamEnumerate` (accepta flags não-zero).
-- **Instrumentação temporária (remover na limpeza):** `patches/rexglue-mgs5-debug-instrumentation.patch`
-  (`[dbg-swap]`, dump de frames, auto-input `REX_TEST_AUTO_{A,B,C}_*`).
-- **Desempenho:** ~21-24 fps no host i3-10100F; gargalo em 5 threads guest. Cache de
-  shaders/pipelines habilitado; flags de codegen arriscadas foram revertidas (ver ADR 0001).
+  `XamEnumerate` (aceita flags não-zero).
+- **Limpeza:** instrumentação temporária (`[dbg-swap]`, dump de frames, streams `REX_TEST_AUTO_A..I_*`,
+  `REX_TEST_AUTO_KEYBOARD_TEXT`) removida do SDK; DLLs Release/Debug recompiladas/instaladas limpas;
+  smoke test pelo `run_mgs5.ps1` passou (janela 1280×720, 0 erros, controle conectado).
+- **Desempenho:** ~21–24 fps no host i3-10100F (GPU ~98% a 720p); 14,5–16,1 fps com afinidade em
+  3 núcleos (~260–270% CPU). Cache de shaders/pipelines habilitado; flags de codegen arriscadas
+  revertidas; codegen precisa de correção para branches internos (`CRASH_TRIAGE` item 9).
 
 _As seções abaixo descrevem o runtime custom legado (referência/fallback headless)._
 

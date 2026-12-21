@@ -195,6 +195,12 @@
 
 - **2E — tela de perfil concluída e cutscene do prólogo:** preenchendo `Snake` (auto-keyboard) e navegando `baixo → direita → baixo` até `OK` + A, o jogo saiu do perfil e executou a cutscene in-engine (hospital vermelho, “1 week after awakening”, espelho/rosto enfaixado) até a tela **CUSTOMIZE > AVATAR**; capturas em `capturas/release_name4/`, sem erros. Em validação: aceitar avatar (stream I) e entrar no gameplay contínuo.
 
+- **2E — save persistente e avatar:** o save em `capturas`/`user/.../00000001/TPP_SAVE_DATA` passou a ser retomado entre runs; fluxo acelerado título → `CUSTOMIZE > AVATAR`. Mapeada a tela radial (`B` volta de submenu; left stick baixo em ciclo de 12: 9=`Feature`, 10=`OK`, 11=`Re-select`, 12=topo); 10 pulsos + A em validação para concluir o avatar e entrar no gameplay.
+
+- **2E concluído — avatar e prólogo:** após navegar `AVATAR` (9 pulsos baixo → OK; modal `Use this avatar?` com `No` padrão → left → `Yes`), o jogo carregou e entrou no **Prologue: Awakening** (hospital vermelho, cutscene e visão em primeira pessoa no quarto), com save atualizado e sem erros. Capturas em `capturas/release_name12/`.
+- **Etapa 3 — teto de 3 núcleos/desempenho:** 720p normal 22,9 fps vs 3 núcleos 14,5 fps; 360p normal 23,7 fps vs 3 núcleos 16,1 fps (CPU ~260–270% com 3 núcleos). Mostra que o Switch exigirá cortes de resolução/passes + otimização de threading/backend, não só compilar ARM64.
+- **Etapa 4 — limpeza concluída:** instrumentação temporária removida do SDK (só resta `runtime-fixes.patch`); Release/Debug recompilados/instalados sem `[dbg-swap]`/dump/auto-input; DLLs limpas no projeto; patch temporário apagado do repo; smoke test limpo pelo launcher passou (0 erros, controle conectado). Pendências futuras: corrigir o branch de codegen no gerador e regenerar, validar gameplay contínuo com input físico, otimização/port ARM64-Switch.
+
 ## Primeiros passos (semana 1 de 2B)
 
 1. Inspecionar `G:\tools\rexglue-sdk\src\gpu\xenos` e `G:\tools\rexglue-sdk\out\build\win-amd64`; mapear API de entrada (memória física, ring, callbacks, present) e dependências.

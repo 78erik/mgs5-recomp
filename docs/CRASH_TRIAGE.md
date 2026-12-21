@@ -29,12 +29,24 @@
 
 9. **Codegen: branch condicional interno marcado como unknown (`0x84026B34 -> 0x84026B3C` e `0x84026B28 -> 0x84026B38`):** ao avançar o prólogo além do right stick, `sub_840269A0` abortou com `SIGABRT`/`REXCPU_FATAL("Unresolved branch from 0x84026B34 to 0x84026B3C")`. No C++ gerado os labels `loc_84026B38`/`loc_84026B3C` existem no mesmo function body; a troca local dos dois `REXCPU_FATAL` por `goto loc_...` (correção semanticamente exata: `beq cr6 -> loc_84026B38`, `bne cr6 -> loc_84026B3C`) eliminou o crash e o jogo seguiu até a tela de perfil (`Enter your name`/`BIRTHDAY`). Causa provável no analisador (`is_internal_target`/`func_end` ou `FunctionGraph::ClassifyTarget` não aceitando targets em labels/blocos não contíguos); corrigir no gerador e regenerar para tornar reproduzível (o `generated/` é local/ignorado).
 
-## Open Issues — ReXGlue runtime (Fase 2C)
+## Open Issues — ReXGlue runtime (Fase 2C/2E)
 
-- **Baixo FPS / CPU alta (Release):** ~21,4 fps (vsync) / ~24,1 fps (vsync off) na intro, ~500–600% de CPU (5 threads guest saturadas + 1 apoio; i3-10100F 4c/8t). Gargalo é o código guest recompilado, não o renderer (`GPU Commands` ~18%). Flags de codegen (`*_as_local`, `forward_stack_stores`) quebraram o boot e foram revertidas; `-march=native` descartado por portabilidade (alvo ARM64). `app.cache_root` testado: funciona (67 shaders/80 pipelines em 2/11 ms no warm, ~27 KB), mas FPS 24.11/24.31/24.15 (sem/frio/quente), sem ganho sustentado; cache habilitado por padrão para reduzir hitches. Ver ADR 0001 e `SHADER_LOG.md`.
-- **Input:** controle USB real validado até user 0 (`sdl3,xinput` + `gamecontrollerdb.txt`); falta validar botões/sticks no jogo e o right stick da missão.
+- **Baixo FPS / uso alto de CPU/GPU:** Release ~21–24 fps no i3-10100F + RX550 (1280×720/640×360;
+  GPU ~98% a 720p; 5 threads guest saturadas, ~500–600% CPU). Com afinidade em **3 núcleos**:
+  14,5 fps a 720p e 16,1 fps a 360p (~260–270% CPU), simulando o orçamento de CPU do Switch.
+  Flags de codegen (`*_as_local`, `forward_stack_stores`) quebraram o boot e foram revertidas;
+  `-march=native` descartado (alvo ARM64). `app.cache_root` funciona (67 shaders/80 pipelines em
+  2/11 ms no warm, ~27 KB) mas não muda o FPS sustentado. Próximos: otimização de threading/backoff,
+  resolução interna <1x, cache pré-compilado e port ARM64/Switch (sem backend no SDK v0.11).
+- **Input/gameplay contínuo:** controle USB real reconhecido (`sdl3,xinput`, 580 mappings);
+  right stick/câmera, perfil (`XamShowKeyboardUI`/aniversário), avatar e opções de menu validados.
+  Falta validar com controle físico o gameplay contínuo (andar/interagir) após a cena do prólogo.
+- **Codegen v0.11.0:** branches internos não resolvidos em `sub_840269A0` (`0x84026B28 -> 0x84026B38`,
+  `0x84026B34 -> 0x84026B3C`); corrigido apenas em `generated/default/mgs5_recomp.246.cpp` local.
+  Corrigir no gerador (análise de targets/blocos) e regenerar para builds limpos.
 
-## Remaining Known Limitations
-- Host audio (XAudio2/XMA) and host input are still HLE stubs; boot relies on script input env vars for automated menu/mission driving.
-- Compatibility Lua workarounds for first-run brightness calibration and boot DLC check remain in `hle_patch_lua_inplace`/`hle_patch_lua_text` until real HLE covers those flows.
-- Debug build performance is slow during the opening demo; Release build is not complete.
+## Remaining Known Limitations (ReXGlue / Fase 2)
+- Instrumentação temporária removida do SDK; os testes automatizados de input anteriores dependiam
+  dela (patch antigo disponível no histórico do git até `f824acc`).
+- Sem backend Switch/deko3d e sem controles de resolução <1x/afinidade para ARM no SDK v0.11.
+- Gameplay contínuo com controle real (além de menus/right stick) ainda não validado de ponta a ponta.

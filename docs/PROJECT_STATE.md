@@ -4,22 +4,28 @@
 
 - **Runtime principal:** projeto `rexglue_mgs5/` (ReXGlue SDK v0.11.0 + renderer Xenos → D3D12)
   em `G:\pro\recomp\rexglue_mgs5`; fontes/CMake/manifesto/resources/launcher versionados no repo.
-- **Fluxo verificado no Release (2026-12-20):** boot → diálogos iniciais → logos/créditos/abertura →
-  tela de título (`PRESS START BUTTON`) → Start/A → loading → **Prologue: Awakening** (cena 3D do
-  hospital com HUD "Move camera" e glifos de controle), renderizando nítida e sem erros no log.
-  Capturas fora do git em `capturas/release/` e `capturas/release_menu/`.
-- **Input:** controle USB/XInput validado no host (`sdl3,xinput`, 580 mappings); falta validar
-  right stick/gameplay contínuo. Automação de bring-up usa harness temporário no SDK local.
-- **Desempenho:** ~21,4 fps (vsync) / ~24,1 fps (vsync off) no Release (i3-10100F, 4c/8t);
-  5 threads guest saturadas (~500-600% CPU). `app.cache_root` habilitado (sem ganho de FPS
-  sustentado; evita retradução). Flags de otimização de codegen (`*_as_local` etc.) quebraram
-  o boot e foram revertidas; ver `docs/adr/0001-renderer-integration.md`.
-- **Fixes do SDK (patch a manter):** `patches/rexglue-mgs5-runtime-fixes.patch`
-  (`WorkspaceHeap::Reinitialize`, `XamEnumerate`). Instrumentação temporária em
-  `patches/rexglue-mgs5-debug-instrumentation.patch` (remover na limpeza).
-- **Abertura/“texturas bugadas”:** investigado — os créditos sobre hospital desfocado e o despertar com visão turva são efeito cinematográfico/DOF intencional (capturas do usuário e frames Release); o hospital/prólogo renderiza nítido e sem erros de GPU. Não é bug de textura.
-- **Perfil/prólogo (2E):** right stick validado (moveu câmera), `XamShowKeyboardUI` respondido via harness (`Snake`), tela de nome/aniversário concluída (left stick baixo/direita + A) e cutscene in-engine do prólogo executada até **CUSTOMIZE > AVATAR**; sem crashes/erros após patch local do branch de codegen `0x84026B34 -> 0x84026B3C`. Em validação: avatar e gameplay contínuo.
-- **Aberto:** entrar no gameplay contínuo/validar input real; otimização profunda de CPU; limpeza da instrumentação temporária; corrigir no gerador o branch de codegen e regenerar.
+- **Fluxo verificado no Release (2026-12-21):** boot → diálogos → abertura/créditos → título
+  (`PRESS START BUTTON`) → perfil (nome via `XamShowKeyboardUI` + aniversário) → cutscene in-engine
+  → **CUSTOMIZE > AVATAR** (`OK` + `Use this avatar? → Yes`) → loading → **Prologue: Awakening**
+  (hospital vermelho, médico, cutscene e visão em primeira pessoa no quarto), sem erros/crash no log.
+  Save persistente em `user/.../00000001/TPP_SAVE_DATA`.
+- **Input:** controle USB/XInput reconhecido (`sdl3,xinput`, 580 mappings); right stick/câmera,
+  navegação de perfil/avatar e opções validadas com o harness temporário (removido na limpeza).
+  Falta validar gameplay contínuo (andar/interagir) com controle físico.
+- **Abertura/“texturas bugadas”:** investigado — créditos sobre hospital desfocado e despertar com
+  visão turva são DOF/efeito cinematográfico intencional; hospital/prólogo renderiza nítido.
+- **Desempenho:** ~21–24 fps no Release (i3-10100F + RX550, 1280×720/640×360; GPU ~98% a 720p;
+  5 threads guest saturadas, ~500–600% CPU). Com afinidade em **3 núcleos**, cai para **14,5–16,1 fps**
+  (~260–270% CPU). `app.cache_root` habilitado (sem ganho de FPS sustentado). Flags de codegen
+  (`*_as_local`) quebraram o boot e foram revertidas; `-march=native` descartado (alvo ARM64).
+- **Fixes do SDK:** apenas `patches/rexglue-mgs5-runtime-fixes.patch` (`WorkspaceHeap::Reinitialize`,
+  `XamEnumerate`). A instrumentação temporária foi **removida** do SDK e as DLLs Release/Debug foram
+  recompiladas/instaladas sem ela; smoke test limpo passou pelo `run_mgs5.ps1`.
+- **Codegen:** `sub_840269A0` tem branches internos não resolvidos no gerador v0.11.0
+  (`0x84026B34 -> 0x84026B3C`); corrigido localmente em `generated/default/mgs5_recomp.246.cpp`
+  (`goto loc_...`). Corrigir no gerador e regenerar para reproduzibilidade.
+- **Aberto:** validar gameplay contínuo com input real; corrigir codegen no gerador; otimização
+  profunda de CPU/GPU e port ARM64/Switch (resolução <1x, threads/afinidade, backend deko3d/Vulkan).
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
 referência/fallback; o estado histórico dele segue abaixo._

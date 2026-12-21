@@ -5,16 +5,19 @@ recompilar e executar *Metal Gear Solid V: The Phantom Pain* (Xbox 360, TU11) na
 no host x86-64, com renderer Xenos -> D3D12.
 
 > **Clean-room:** nenhum arquivo proprietário do jogo (XEX, assets, conteúdo instalado,
-> capturas) é versionado aqui. `game/`, `generated/`, `out/`, `user/` e `capturas/` são
-> ignorados pelo git. É necessário ter o dump do jogo localmente em `../game/`.
+> capturas) é versionado aqui. `game/`, `generated/`, `out/`, `user/`, `cache/` e `capturas/`
+> são ignorados pelo git. É necessário ter o dump do jogo localmente em `../game/`.
 
-## O que já funciona
+## O que já funciona (Release)
 
-- Boot -> diálogos de sistema -> loading -> tela de título (`PRESS START`).
-- Título -> menu -> carregamento -> **Prologue: Awakening** (cena 3D do hospital, HUD e
-  input de controle) via D3D12/Xenos (Release ~20 fps em i3-10100F, gargalo em 5 threads
-  guest; ver `../docs/adr/0001-renderer-integration.md`).
-- Controle USB/XInput reconhecido (`sdl3,xinput` + banco `gamecontrollerdb.txt`).
+- Boot -> diálogos de sistema -> loading -> abertura/créditos -> **tela de título** (`PRESS START`).
+- Título -> menu -> início do prólogo: configuração de perfil (nome via `XamShowKeyboardUI`,
+  aniversário), customização de avatar (`CUSTOMIZE > AVATAR`, confirmação `Use this avatar?`)
+  e cutscene/entrada do **Prologue: Awakening** (hospital, visão em primeira pessoa no quarto).
+- Save persistente via `user/` (`TPP_SAVE_DATA`, `TPP_CONFIG_DATA`, `PERSONAL_DATA`).
+- Right stick/câmera, navegação de perfil/avatar e inputs de menu validados com o harness
+  temporário (removido do SDK na limpeza; ver `../patches/README.md`).
+- Controle USB/XInput reconhecido (`sdl3,xinput` + `gamecontrollerdb.txt`, 580 mappings).
 
 ## Requisitos
 
@@ -63,53 +66,50 @@ fontes muda); depois compila os 1179 arquivos gerados. O executável fica em
 `out/build/win-amd64/<Config>/mgs5.exe` junto com as DLLs do SDK e os resources copiados
 (`mgs5.toml`, `gamecontrollerdb.txt`).
 
+> **Nota de codegen (bug conhecido):** o codegen do ReXGlue v0.11.0 deixou dois branches
+> condicionais internos de `sub_840269A0` (`0x84026B28 -> 0x84026B38` e
+> `0x84026B34 -> 0x84026B3C`) como `REXCPU_FATAL` no C++ gerado. O build local atual tem esses
+> dois pontos corrigidos no `generated/default/mgs5_recomp.246.cpp` (`goto loc_...`); um
+> codegen limpo precisa reaplicar essa correção (ou corrigir o gerador). Ver
+> `../docs/CRASH_TRIAGE.md` item 9.
+
 ## Executar
 
 ```powershell
 .\run_mgs5.ps1                 # Release, tela cheia (padrão)
 .\run_mgs5.ps1 -Windowed       # janela 1280x720
 .\run_mgs5.ps1 -Config Debug   # build Debug
+.\run_mgs5.ps1 -SetupOnly      # só prepara user/ (junctions) e não inicia
 ```
 
 O launcher:
 1. cria os junctions de conteúdo em `user/` (`0000000000000000\4B4E085E\00000002` e
    `B13EBABEBABEBABE\4B4E085E\00000001` apontando para `../game/.../4B4E085E/...`);
 2. executa o `mgs5.exe` com diretório atual na raiz do projeto (para `user_root = "user"`,
-   `game_root = "../game/..."` e `cache_root = "cache"` resolverem);
-3. limpa variáveis `REX_TEST_AUTO_*` para não interferir no controle real.
+   `game_root = "../game/..."` e `cache_root = "cache"` resolverem).
 
-`.\run_mgs5.ps1 -SetupOnly` prepara apenas os junctions (sem iniciar o jogo).
 Alternativamente, para executar manualmente, use o diretório atual na raiz do projeto e
 copie `resources/mgs5.toml` e `resources/gamecontrollerdb.txt` ao lado do executável.
 
 O `resources/mgs5.toml` habilita `cache_root = "cache"` (shaders/pipelines D3D12 em
-`cache/shaders/shareable/`). O cache carrega 67 shaders/80 pipelines em ~2/11 ms num run
-quente, mas não aumenta o FPS sustentado (limitado pelas threads guest).
+`cache/shaders/shareable/`). O cache carrega dezenas de shaders/pipelines em poucos ms num run
+quente, mas não aumenta o FPS sustentado (limitado pelas threads guest/GPU).
 
-## Test harness de input (automação headless/offscreen)
+## Instrumentação (removida)
 
-Instrumentação temporária documentada em `../patches/rexglue-mgs5-debug-instrumentation.patch`
-(não faz parte do build distribuível; remover na limpeza da Fase 2):
-
-- `REX_TEST_AUTO_A_*` .. `REX_TEST_AUTO_I_*` (`START_MS`, `PERIOD_MS`, `HOLD_MS`, `COUNT`,
-  `MASK` hex, e eixos opcionais `LX/LY/RX/RY` int16) injetam botões/sticks no
-  `XamInputGetState` (ex.: `MASK=1000` = A, `MASK=10` = Start, `RY=30000` = right stick para cima).
-- `REX_TEST_AUTO_KEYBOARD_TEXT` responde ao prompt `XamShowKeyboardUI` (ex.: nome no prólogo).
-- `REX_DUMP_FRAME`/`REX_DUMP_PATH`: dump do backbuffer D3D12 para PPM em frames
-  escolhidos (usado para capturas offscreen).
-- `[dbg-swap]` no log do driver D3D12 a cada swap (primeiros 10 e depois a cada 100).
-
-O ReXGlue também oferece `--kernel.headless=true` para diálogos de sistema retornarem
-imediatamente sem UI.
+O harness temporário de diagnóstico (`REX_TEST_AUTO_*`, `REX_TEST_AUTO_KEYBOARD_TEXT`,
+`REX_DUMP_FRAME`, `[dbg-swap]`) foi removido do SDK na limpeza da Fase 2; o SDK local agora
+contém apenas `../patches/rexglue-mgs5-runtime-fixes.patch`. O patch temporário antigo está no
+histórico do git (commits até `f824acc`).
 
 ## Estado e limitações conhecidas
 
 - Ver `../docs/PROJECT_STATE.md`, `../docs/PHASE2_PLAN.md`, `../docs/CRASH_TRIAGE.md` e
   `../docs/adr/0001-renderer-integration.md`.
-- Desempenho: Release ~21–24 fps no boot/título/prólogo; 5 threads guest saturadas no
-  i3-10100F. Flags de otimização de codegen (`*_as_local`) quebraram o boot e foram
-  revertidas; `-march=native` não é usado (alvo final é ARM64; portabilidade).
-- O desfoque forte nos créditos da abertura parece efeito cinematográfico da cena; a
-  missão/hospital renderiza nítida.
-- `patches/rexglue-mgs5-runtime-fixes.patch` contém os fixes indispensáveis do SDK para
-  o MGS5 (workspace do XAM e `XamEnumerate`).
+- Desempenho (i3-10100F + RX550): ~21-24 fps no Release a 1280×720/640×360 (GPU ~98% a 720p;
+  5 threads guest saturadas). Com afinidade em **3 núcleos** (simulando o orçamento de CPU do
+  Switch), cai para ~14-16 fps; flags de codegen (`*_as_local`) quebraram o boot e foram
+  revertidas; `-march=native` não é usado (alvo final ARM64).
+- O desfoque forte nos créditos da abertura é efeito cinematográfico/DOF intencional.
+- Alvo secundário Switch (ARM64/deko3d) ainda não tem backend no SDK v0.11; exige port de
+  plataforma/renderer e controles de resolução <1x/qualidade/threads (ver ADR).

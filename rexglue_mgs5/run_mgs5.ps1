@@ -51,8 +51,6 @@ if (-not (Test-Path -LiteralPath $exe)) {
 }
 
 Set-Location -LiteralPath $proj
-# Garante que nenhum test harness de automacao vaze para o input real.
-Get-ChildItem Env:REX_TEST_AUTO_* -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue
 
 $gameArgs = @()
 if ($Windowed) {
