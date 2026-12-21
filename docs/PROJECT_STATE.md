@@ -27,7 +27,7 @@
   percorre candidatos anteriores; patch `patches/rexglue-mgs5-codegen-fix.patch` + teste de regressão);
   `rexglue codegen` regenerou 1176 arquivos sem alterações de conteúdo e sem avisos de branch não resolvido.
 - **Validação final:** Release e Debug limpos buildam e passam smoke; PresentMon no Release: 23,7 fps base (CPU ~544–564%), cap 20 fps 18,7 fps/CPU 516%, 3 núcleos 16,6–17,4 fps/CPU ~267–269% (knobs de prioridade/afinidade/async sem ganho relevante; resolução/cap não aliviam CPU).
-- **Port ARM64/Switch (auditoria):** há devkitA64 GCC16.1+libnx (sem deko3d), Android NDK 27/28 (Clang 19 < 20; `rex/main_android.h` ausente), Docker linux/arm64 via QEMU ok, Windows ARM64 sem CRT MSVC. Bloqueado por toolchain/backend; próximos passos: toolchain Android Clang≥20 + camada Android, host Linux ARM64 nativo, ou spike Switch libnx/deko3d + resolução <1x.
+- **Port ARM64/Switch:** spike Linux ARM64 em Docker/QEMU configurou `linux-arm64` (Clang 21 + GCC 13, Vulkan ON) e gerou `librexbase.so`/`librexppc.so`/`librexkernel.so`/`librexapp.so` ELF64 AArch64 (`e_machine=0xB7`); build completo inviável sob QEMU (>70 min) — ver `docs/ARM64_BRINGUP.md`. Android NDK 27/28 tem Clang 19 (<20) e falta `rex/main_android.h`; devkitA64 GCC16.1+libnx sem deko3d; Windows ARM64 sem CRT MSVC.
 - **Aberto:** passada manual opcional com controle físico; otimização profunda de CPU/GPU e port ARM64/Switch (ver auditoria).
   profunda de CPU/GPU e port ARM64/Switch (resolução <1x, threads/afinidade, backend deko3d/Vulkan).
 

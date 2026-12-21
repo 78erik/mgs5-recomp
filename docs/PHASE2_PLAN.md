@@ -210,6 +210,8 @@
 
 - **Controles testados:** `ui.video_mode_width/height` separa resolução interna (min 640×480; testados 854×480/960×540) da janela 1280×720 com upscale, sem mudar FPS/CPU no host (útil para GPU/banda no Switch); máscaras de CPU: 0xff 23,4 fps, 4 físicos 17,7, 3 físicos 16,5, 2 físicos+SMT 17,1 — SMT ajuda e sem ganho de pinning; usar 0x15 como simulação otimista de 3 núcleos do Switch.
 
+- **Spike Linux ARM64 (Docker/QEMU):** configure `linux-arm64` ok (Clang 21 + GCC 13, Vulkan ON); `librexbase.so`/`librexppc.so`/`librexkernel.so`/`librexapp.so` ELF AArch64 gerados; build completo inviável sob QEMU (>70 min) — ver `docs/ARM64_BRINGUP.md`.
+
 ## Primeiros passos (semana 1 de 2B)
 
 1. Inspecionar `G:\tools\rexglue-sdk\src\gpu\xenos` e `G:\tools\rexglue-sdk\out\build\win-amd64`; mapear API de entrada (memória física, ring, callbacks, present) e dependências.
