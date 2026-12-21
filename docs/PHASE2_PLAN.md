@@ -208,6 +208,8 @@
 
 - **Build Debug limpo validado:** build Debug (594 alvos, exit 0, `Debug/mgs5.exe` 175 MB) e smoke de 15 s via launcher (vivo, CPU ~420%, 0 erros, 580 mappings, controle conectado); DLLs Debug limpas verificadas.
 
+- **Controles testados:** `ui.video_mode_width/height` separa resolução interna (min 640×480; testados 854×480/960×540) da janela 1280×720 com upscale, sem mudar FPS/CPU no host (útil para GPU/banda no Switch); máscaras de CPU: 0xff 23,4 fps, 4 físicos 17,7, 3 físicos 16,5, 2 físicos+SMT 17,1 — SMT ajuda e sem ganho de pinning; usar 0x15 como simulação otimista de 3 núcleos do Switch.
+
 ## Primeiros passos (semana 1 de 2B)
 
 1. Inspecionar `G:\tools\rexglue-sdk\src\gpu\xenos` e `G:\tools\rexglue-sdk\out\build\win-amd64`; mapear API de entrada (memória física, ring, callbacks, present) e dependências.
