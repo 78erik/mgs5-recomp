@@ -22,7 +22,10 @@
   smoke test pelo `run_mgs5.ps1` passou (janela 1280×720, 0 erros, controle conectado).
 - **Desempenho:** ~21–24 fps no host i3-10100F (GPU ~98% a 720p); 14,5–16,1 fps com afinidade em
   3 núcleos (~260–270% CPU). Cache de shaders/pipelines habilitado; flags de codegen arriscadas
-  revertidas; codegen precisa de correção para branches internos (`CRASH_TRIAGE` item 9).
+  revertidas.
+- **Gameplay contínuo:** save → CONTINUE → loading → prólogo jogável (HUD MAP/MOVE, Snake
+  rastejando, câmera e crawl até a porta) validado no build limpo/regenerado; codegen corrigido no
+  gerador (`rexglue-mgs5-codegen-fix.patch`), regenerado sem branches não resolvidos.
 
 _As seções abaixo descrevem o runtime custom legado (referência/fallback headless)._
 

@@ -14,7 +14,7 @@ Xenos → D3D12.
   (headless com GPU handshake; boot lógico documentado em `docs/PROJECT_STATE.md`).
 - **Docs:** `docs/PHASE2_PLAN.md`, `docs/adr/0001-renderer-integration.md`,
   `docs/CRASH_TRIAGE.md`, `docs/HLE_STATUS.md`, `docs/SHADER_LOG.md`.
-- **Patches do SDK:** `patches/README.md` (apenas os fixes de runtime; instrumentação temporária removida na limpeza).
+- **Patches do SDK:** `patches/README.md` (`runtime-fixes` + `codegen-fix`; instrumentação temporária removida).
 
 ## Clean-room
 

@@ -17,6 +17,29 @@ Aplicar (no checkout do SDK):
 git -C G:\tools\rexglue-sdk apply G:\pro\recomp\patches\rexglue-mgs5-runtime-fixes.patch
 ```
 
+## `rexglue-mgs5-codegen-fix.patch` (manter)
+
+Corrige um bug do gerador do ReXGlue v0.11.0 exposto pelo MGS5 (`sub_840269A0`):
+
+- `src/codegen/function_graph.cpp`: `FunctionGraph::GetFunctionContaining(addr)` verificava apenas a
+  função imediatamente anterior por endereço-base. Quando uma função possui blocos out-of-line depois
+  de outros entry points (como `0x84026B20` em `sub_840269A0`), a busca retornava `nullptr`;
+  `ClassifyTarget` classificava branches condicionais internos (`0x84026B28 -> 0x84026B38` e
+  `0x84026B34 -> 0x84026B3C`) como `kUnknown` e emitia `REXCPU_FATAL`, causando `SIGABRT` ao entrar na
+  tela de nome/aniversário do prólogo. A busca agora percorre os candidatos anteriores até encontrar
+  a função que contém o endereço.
+- `tests/unit/codegen/function_scanner_test.cpp`: teste de regressão cobrindo um bloco out-of-line
+  atrás de outro entry point com branches condicionais para labels internos.
+
+Aplicar (no checkout do SDK, antes ou depois do runtime-fixes; arquivos disjuntos):
+
+```powershell
+git -C G:\tools\rexglue-sdk apply G:\pro\recomp\patches\rexglue-mgs5-codegen-fix.patch
+```
+
+Depois, reconstruir/instalar o SDK e rodar `rexglue codegen` novamente para regenerar o C++
+com os branches resolvidos.
+
 ## Instrumentação temporária (removida na limpeza da Fase 2)
 
 Durante 2C–2E o SDK local teve instrumentação temporária para diagnóstico/automação:
@@ -24,11 +47,12 @@ Durante 2C–2E o SDK local teve instrumentação temporária para diagnóstico/
 (`REX_TEST_AUTO_A..I_*`, eixos `LX/LY/RX/RY`) e resposta automática do prompt
 `XamShowKeyboardUI` (`REX_TEST_AUTO_KEYBOARD_TEXT`).
 
-Ela foi **removida do SDK** na limpeza: o diff local agora contém apenas
-`rexglue-mgs5-runtime-fixes.patch`, e as DLLs Release/Debug instaladas (`rexxam`,
-`rexgpu-xenos-d3d12`) foram recompiladas sem instrumentação. Se precisar reproduzir os testes
-automatizados antigos, o patch temporário está no histórico do git do repositório
-(commits até `f824acc`).
+Ela foi **removida do SDK** na limpeza (e reaplicada apenas durante a validação final de gameplay,
+sendo removida novamente em seguida): o diff local agora contém apenas
+`rexglue-mgs5-runtime-fixes.patch` + `rexglue-mgs5-codegen-fix.patch`, e as DLLs Release/Debug
+instaladas (`rexxam`, `rexgpu-xenos-d3d12`) estão sem instrumentação. Se precisar reproduzir os
+testes automatizados antigos, o patch temporário está no histórico do git do repositório
+(commits até `f824acc`, arquivo `patches/rexglue-mgs5-debug-instrumentation.patch`).
 
 ## Build do SDK (Debug + Release)
 

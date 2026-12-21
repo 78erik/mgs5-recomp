@@ -201,6 +201,9 @@
 - **Etapa 3 — teto de 3 núcleos/desempenho:** 720p normal 22,9 fps vs 3 núcleos 14,5 fps; 360p normal 23,7 fps vs 3 núcleos 16,1 fps (CPU ~260–270% com 3 núcleos). Mostra que o Switch exigirá cortes de resolução/passes + otimização de threading/backend, não só compilar ARM64.
 - **Etapa 4 — limpeza concluída:** instrumentação temporária removida do SDK (só resta `runtime-fixes.patch`); Release/Debug recompilados/instalados sem `[dbg-swap]`/dump/auto-input; DLLs limpas no projeto; patch temporário apagado do repo; smoke test limpo pelo launcher passou (0 erros, controle conectado). Pendências futuras: corrigir o branch de codegen no gerador e regenerar, validar gameplay contínuo com input físico, otimização/port ARM64-Switch.
 
+- **Codegen fix no gerador validado:** `FunctionGraph::GetFunctionContaining` corrigido (blocos out-of-line com funções intermediárias), patch `rexglue-mgs5-codegen-fix.patch` + teste de regressão; `rexglue codegen --ignore-stamp` (1005 s) regenerou com `0 written / 1176 unchanged` e **sem** avisos de branch não resolvido; build Release ok.
+- **Gameplay contínuo validado:** save → CONTINUE → loading → prólogo jogável (Snake rastejando, HUD MAP/MOVE, câmera/movimento/crawl até a porta) no build limpo/regenerado, sem erros; capturas em `capturas/release_gameplay/`. Harness temporário reaplicado só para o teste e removido de novo; SDK/DLLs finais contêm apenas runtime-fixes + codegen-fix.
+
 ## Primeiros passos (semana 1 de 2B)
 
 1. Inspecionar `G:\tools\rexglue-sdk\src\gpu\xenos` e `G:\tools\rexglue-sdk\out\build\win-amd64`; mapear API de entrada (memória física, ring, callbacks, present) e dependências.

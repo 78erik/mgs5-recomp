@@ -29,6 +29,8 @@
 
 9. **Codegen: branch condicional interno marcado como unknown (`0x84026B34 -> 0x84026B3C` e `0x84026B28 -> 0x84026B38`):** ao avançar o prólogo além do right stick, `sub_840269A0` abortou com `SIGABRT`/`REXCPU_FATAL("Unresolved branch from 0x84026B34 to 0x84026B3C")`. No C++ gerado os labels `loc_84026B38`/`loc_84026B3C` existem no mesmo function body; a troca local dos dois `REXCPU_FATAL` por `goto loc_...` (correção semanticamente exata: `beq cr6 -> loc_84026B38`, `bne cr6 -> loc_84026B3C`) eliminou o crash e o jogo seguiu até a tela de perfil (`Enter your name`/`BIRTHDAY`). Causa provável no analisador (`is_internal_target`/`func_end` ou `FunctionGraph::ClassifyTarget` não aceitando targets em labels/blocos não contíguos); corrigir no gerador e regenerar para tornar reproduzível (o `generated/` é local/ignorado).
 
+10. **Codegen: branches condicionais em bloco out-of-line (`0x84026B34 -> 0x84026B3C`) — corrigido no gerador:** `FunctionGraph::GetFunctionContaining(addr)` verificava só a função imediatamente anterior por base; quando `sub_840269A0` tinha bloco out-of-line depois de outros entry points (`0x84026B20`), a busca retornava `nullptr` e `ClassifyTarget` virava `kUnknown`/`REXCPU_FATAL`. Corrigido em `src/codegen/function_graph.cpp` percorrendo os candidatos anteriores até achar a função que contém o endereço; adicionado teste de regressão em `tests/unit/codegen/function_scanner_test.cpp`; patch `patches/rexglue-mgs5-codegen-fix.patch`. SDK reconstruído, `rexglue codegen` regenerou o MGS5 (1005 s, `0 written, 1176 unchanged`, nenhum aviso de branch não resolvido) e o build Release passou.
+
 ## Open Issues — ReXGlue runtime (Fase 2C/2E)
 
 - **Baixo FPS / uso alto de CPU/GPU:** Release ~21–24 fps no i3-10100F + RX550 (1280×720/640×360;
@@ -40,13 +42,17 @@
   resolução interna <1x, cache pré-compilado e port ARM64/Switch (sem backend no SDK v0.11).
 - **Input/gameplay contínuo:** controle USB real reconhecido (`sdl3,xinput`, 580 mappings);
   right stick/câmera, perfil (`XamShowKeyboardUI`/aniversário), avatar e opções de menu validados.
-  Falta validar com controle físico o gameplay contínuo (andar/interagir) após a cena do prólogo.
-- **Codegen v0.11.0:** branches internos não resolvidos em `sub_840269A0` (`0x84026B28 -> 0x84026B38`,
+  No build limpo/regenerado, o save retomou em **CONTINUE → loading → prólogo jogável**
+  (Snake rastejando, HUD MAP/MOVE, câmera/left stick/A) sem erros (`capturas/release_gameplay/`).
+  A injeção foi feita pelo harness temporário reaplicado só para o teste e removido em seguida;
+  falta apenas uma passada manual com controle físico, se desejado.
+- **Codegen v0.11.0:** corrigido para `sub_840269A0` e validado (item 10 acima); recomenda-se manter `patches/rexglue-mgs5-codegen-fix.patch` aplicado ao SDK antes de regenerar.
   `0x84026B34 -> 0x84026B3C`); corrigido apenas em `generated/default/mgs5_recomp.246.cpp` local.
   Corrigir no gerador (análise de targets/blocos) e regenerar para builds limpos.
 
 ## Remaining Known Limitations (ReXGlue / Fase 2)
-- Instrumentação temporária removida do SDK; os testes automatizados de input anteriores dependiam
-  dela (patch antigo disponível no histórico do git até `f824acc`).
+- Instrumentação temporária removida do SDK novamente após a validação final; o harness antigo fica
+  apenas no histórico do git (até `f824acc`).
 - Sem backend Switch/deko3d e sem controles de resolução <1x/afinidade para ARM no SDK v0.11.
-- Gameplay contínuo com controle real (além de menus/right stick) ainda não validado de ponta a ponta.
+- Teste manual final com controle físico contínuo é opcional (o caminho XInput foi validado por
+  injeção no mesmo `XamInputGetState` e o USB real é reconhecido em user 0).

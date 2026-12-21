@@ -12,8 +12,9 @@ no host x86-64, com renderer Xenos -> D3D12.
 
 - Boot -> diálogos de sistema -> loading -> abertura/créditos -> **tela de título** (`PRESS START`).
 - Título -> menu -> início do prólogo: configuração de perfil (nome via `XamShowKeyboardUI`,
-  aniversário), customização de avatar (`CUSTOMIZE > AVATAR`, confirmação `Use this avatar?`)
-  e cutscene/entrada do **Prologue: Awakening** (hospital, visão em primeira pessoa no quarto).
+  aniversário), customização de avatar (`CUSTOMIZE > AVATAR`, confirmação `Use this avatar?`),
+  cutscene e **Prologue: Awakening jogável** (Snake rastejando no hospital, HUD MAP/MOVE, câmera
+  e movimentação até a porta; save → CONTINUE retoma o prólogo).
 - Save persistente via `user/` (`TPP_SAVE_DATA`, `TPP_CONFIG_DATA`, `PERSONAL_DATA`).
 - Right stick/câmera, navegação de perfil/avatar e inputs de menu validados com o harness
   temporário (removido do SDK na limpeza; ver `../patches/README.md`).
@@ -66,12 +67,10 @@ fontes muda); depois compila os 1179 arquivos gerados. O executável fica em
 `out/build/win-amd64/<Config>/mgs5.exe` junto com as DLLs do SDK e os resources copiados
 (`mgs5.toml`, `gamecontrollerdb.txt`).
 
-> **Nota de codegen (bug conhecido):** o codegen do ReXGlue v0.11.0 deixou dois branches
-> condicionais internos de `sub_840269A0` (`0x84026B28 -> 0x84026B38` e
-> `0x84026B34 -> 0x84026B3C`) como `REXCPU_FATAL` no C++ gerado. O build local atual tem esses
-> dois pontos corrigidos no `generated/default/mgs5_recomp.246.cpp` (`goto loc_...`); um
-> codegen limpo precisa reaplicar essa correção (ou corrigir o gerador). Ver
-> `../docs/CRASH_TRIAGE.md` item 9.
+> **Codegen:** o patch `../patches/rexglue-mgs5-codegen-fix.patch` corrige no gerador o bug que
+> deixava dois branches condicionais internos de `sub_840269A0` (`0x84026B28 -> 0x84026B38`,
+> `0x84026B34 -> 0x84026B3C`) como `REXCPU_FATAL` (com teste de regressão). Com ele aplicado, o
+> codegen regenera sem avisos de branch não resolvido. Ver `../docs/CRASH_TRIAGE.md` item 10.
 
 ## Executar
 
@@ -98,9 +97,10 @@ quente, mas não aumenta o FPS sustentado (limitado pelas threads guest/GPU).
 ## Instrumentação (removida)
 
 O harness temporário de diagnóstico (`REX_TEST_AUTO_*`, `REX_TEST_AUTO_KEYBOARD_TEXT`,
-`REX_DUMP_FRAME`, `[dbg-swap]`) foi removido do SDK na limpeza da Fase 2; o SDK local agora
-contém apenas `../patches/rexglue-mgs5-runtime-fixes.patch`. O patch temporário antigo está no
-histórico do git (commits até `f824acc`).
+`REX_DUMP_FRAME`, `[dbg-swap]`) foi removido do SDK na limpeza da Fase 2 (foi reaplicado apenas
+durante a validação final de gameplay e removido em seguida). O SDK local contém apenas
+`../patches/rexglue-mgs5-runtime-fixes.patch` e `../patches/rexglue-mgs5-codegen-fix.patch`;
+o harness antigo fica no histórico do git (commits até `f824acc`).
 
 ## Estado e limitações conhecidas
 

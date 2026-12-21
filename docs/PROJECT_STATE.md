@@ -9,9 +9,11 @@
   → **CUSTOMIZE > AVATAR** (`OK` + `Use this avatar? → Yes`) → loading → **Prologue: Awakening**
   (hospital vermelho, médico, cutscene e visão em primeira pessoa no quarto), sem erros/crash no log.
   Save persistente em `user/.../00000001/TPP_SAVE_DATA`.
-- **Input:** controle USB/XInput reconhecido (`sdl3,xinput`, 580 mappings); right stick/câmera,
-  navegação de perfil/avatar e opções validadas com o harness temporário (removido na limpeza).
-  Falta validar gameplay contínuo (andar/interagir) com controle físico.
+- **Input/gameplay:** controle USB/XInput reconhecido (`sdl3,xinput`, 580 mappings); right stick/câmera,
+  perfil/avatar e gameplay contínuo validados (save → CONTINUE → loading → prólogo jogável com
+  Snake rastejando/HUD/câmera/crawl até a porta, `capturas/release_gameplay/`). A injeção usou o
+  harness temporário reaplicado só no teste e removido em seguida; passada manual com controle físico
+  é opcional.
 - **Abertura/“texturas bugadas”:** investigado — créditos sobre hospital desfocado e despertar com
   visão turva são DOF/efeito cinematográfico intencional; hospital/prólogo renderiza nítido.
 - **Desempenho:** ~21–24 fps no Release (i3-10100F + RX550, 1280×720/640×360; GPU ~98% a 720p;
@@ -21,10 +23,10 @@
 - **Fixes do SDK:** apenas `patches/rexglue-mgs5-runtime-fixes.patch` (`WorkspaceHeap::Reinitialize`,
   `XamEnumerate`). A instrumentação temporária foi **removida** do SDK e as DLLs Release/Debug foram
   recompiladas/instaladas sem ela; smoke test limpo passou pelo `run_mgs5.ps1`.
-- **Codegen:** `sub_840269A0` tem branches internos não resolvidos no gerador v0.11.0
-  (`0x84026B34 -> 0x84026B3C`); corrigido localmente em `generated/default/mgs5_recomp.246.cpp`
-  (`goto loc_...`). Corrigir no gerador e regenerar para reproduzibilidade.
-- **Aberto:** validar gameplay contínuo com input real; corrigir codegen no gerador; otimização
+- **Codegen:** bug dos branches internos de `sub_840269A0` corrigido no gerador (`GetFunctionContaining`
+  percorre candidatos anteriores; patch `patches/rexglue-mgs5-codegen-fix.patch` + teste de regressão);
+  `rexglue codegen` regenerou 1176 arquivos sem alterações de conteúdo e sem avisos de branch não resolvido.
+- **Aberto:** passada manual opcional com controle físico; otimização profunda de CPU/GPU e port ARM64/Switch (resolução <1x, threads/afinidade, backend deko3d/Vulkan).
   profunda de CPU/GPU e port ARM64/Switch (resolução <1x, threads/afinidade, backend deko3d/Vulkan).
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
