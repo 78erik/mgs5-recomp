@@ -1,0 +1,53 @@
+diff --git a/src/kernel/kernel_thread.cpp b/src/kernel/kernel_thread.cpp
+index 3c80d445..41a41458 100644
+--- a/src/kernel/kernel_thread.cpp
++++ b/src/kernel/kernel_thread.cpp
+@@ -506,13 +506,36 @@ void KernelThread::Abandon() {
+   WriteExitState(X_STATUS_PROCESS_IS_TERMINATING);
+ }
+ 
++namespace {
++
++struct KernelTimeCache {
++  const KernelThread* owner = nullptr;
++  std::chrono::steady_clock::time_point last_query{};
++};
++
++thread_local KernelTimeCache t_kernel_time_cache;
++
++void UpdateKernelTime(KernelThread* self) {
++  const auto now = std::chrono::steady_clock::now();
++  auto& cache = t_kernel_time_cache;
++  if (cache.owner == self &&
++      now - cache.last_query < std::chrono::milliseconds(1)) {
++    return;
++  }
++  cache.owner = self;
++  cache.last_query = now;
++  self->GetGuestObject<X_KTHREAD>()->kernel_time =
++      static_cast<u32>(rex::platform::GetCurrentThreadCPUTime().count());
++}
++
++}  // namespace
++
+ void KernelThread::WriteKernelTime() {
+   KernelThread* self = GetBoundCurrentThread();
+   if (!self || !self->guest_object_ptr_) {
+     return;
+   }
+-  self->GetGuestObject<X_KTHREAD>()->kernel_time =
+-      static_cast<u32>(rex::platform::GetCurrentThreadCPUTime().count());
++  UpdateKernelTime(self);
+ }
+ 
+ void KernelThread::WriteExitState(u32 exit_code) {
+@@ -520,7 +543,8 @@ void KernelThread::WriteExitState(u32 exit_code) {
+   thread->terminated = 1;
+   thread->thread_state = kKThreadStateTerminated;
+   if (IsInThread(this)) {
+-    WriteKernelTime();
++    t_kernel_time_cache.owner = nullptr;
++    UpdateKernelTime(this);
+   }
+   thread->exit_time = Clock::QueryGuestSystemTime();
+   thread->exit_status = exit_code;

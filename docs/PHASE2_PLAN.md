@@ -212,6 +212,8 @@
 
 - **Spike Linux ARM64 (Docker/QEMU):** configure `linux-arm64` ok (Clang 21 + GCC 13, Vulkan ON); `librexbase.so`/`librexppc.so`/`librexkernel.so`/`librexapp.so` ELF AArch64 gerados; build completo inviável sob QEMU (>70 min) — ver `docs/ARM64_BRINGUP.md`.
 
+- **Otimização de host (Fase 3, 2026-12-21):** perfil de threads identificou `WriteKernelTime`→`GetThreadTimes` (~17% em `NtQueryInformationThread`) e `MaybeYield`→`SwitchToThread`; throttle de `WriteKernelTime` a 1 ms mantido em `patches/rexglue-mgs5-runtime-perf.patch` (híbrido de yield revertido). Gargalo de FPS é GPU (~98–100% no engine 3D; trabalho quase fixo por frame, não pixels). `gpu.xenos.execute_unclipped_draw_vs_on_cpu = true` em `resources/mgs5.toml` (estimativa de `max_y` no CPU encolhe RT/EDRAM) levou o boot/loading de 23,6–23,7 → 37,0–37,2 fps e o prólogo jogável de 19,05 → 27,30 fps (+43%; CPU 592% → 541%). Config validada em Release/Debug limpos; instrumentação temporária reaplicada só para o teste de gameplay e removida.
+
 ## Primeiros passos (semana 1 de 2B)
 
 1. Inspecionar `G:\tools\rexglue-sdk\src\gpu\xenos` e `G:\tools\rexglue-sdk\out\build\win-amd64`; mapear API de entrada (memória física, ring, callbacks, present) e dependências.

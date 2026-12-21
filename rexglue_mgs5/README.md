@@ -94,22 +94,31 @@ O `resources/mgs5.toml` habilita `cache_root = "cache"` (shaders/pipelines D3D12
 `cache/shaders/shareable/`). O cache carrega dezenas de shaders/pipelines em poucos ms num run
 quente, mas não aumenta o FPS sustentado (limitado pelas threads guest/GPU).
 
+O mesmo `resources/mgs5.toml` ativa por padrão `[gpu.xenos] execute_unclipped_draw_vs_on_cpu = true`:
+em draws sem clip com scissor/altura gigantes, o VS roda no CPU para estimar o `max_y` real e
+encolher a altura usada do render target/EDRAM (menos clears/resolves D3D12). Medido com PresentMon
+(1280×720, vsync off, i3-10100F + RX550, Release): boot/loading **23,6–23,7 → 37,0–37,2 fps** e
+prólogo jogável **19,05 → 27,30 fps** (+43%; CPU 592% → 541%). Sem a opção (para comparar/validar):
+`--gpu.xenos.execute_unclipped_draw_vs_on_cpu=false` (a CLI tem precedência sobre o arquivo).
+
 ## Instrumentação (removida)
 
 O harness temporário de diagnóstico (`REX_TEST_AUTO_*`, `REX_TEST_AUTO_KEYBOARD_TEXT`,
 `REX_DUMP_FRAME`, `[dbg-swap]`) foi removido do SDK na limpeza da Fase 2 (foi reaplicado apenas
 durante a validação final de gameplay e removido em seguida). O SDK local contém apenas
-`../patches/rexglue-mgs5-runtime-fixes.patch` e `../patches/rexglue-mgs5-codegen-fix.patch`;
-o harness antigo fica no histórico do git (commits até `f824acc`).
+`../patches/rexglue-mgs5-runtime-fixes.patch`, `../patches/rexglue-mgs5-codegen-fix.patch` e
+`../patches/rexglue-mgs5-runtime-perf.patch`; o harness antigo fica no histórico do git
+(commits até `f824acc`).
 
 ## Estado e limitações conhecidas
 
 - Ver `../docs/PROJECT_STATE.md`, `../docs/PHASE2_PLAN.md`, `../docs/CRASH_TRIAGE.md` e
   `../docs/adr/0001-renderer-integration.md`.
-- Desempenho (i3-10100F + RX550): ~21-24 fps no Release a 1280×720/640×360 (GPU ~98% a 720p;
-  5 threads guest saturadas). Com afinidade em **3 núcleos** (simulando o orçamento de CPU do
-  Switch), cai para ~14-16 fps; flags de codegen (`*_as_local`) quebraram o boot e foram
-  revertidas; `-march=native` não é usado (alvo final ARM64).
+- Desempenho (i3-10100F + RX550): com a config padrão (vscpu), ~37 fps no boot/loading e ~27 fps
+  no prólogo a 1280×720 (GPU ~98–100% no boot); sem `execute_unclipped_draw_vs_on_cpu`, ~23,7/19 fps.
+  Com afinidade em **3 núcleos** (simulando o orçamento de CPU do Switch), o baseline cai para
+  ~14–16 fps; flags de codegen (`*_as_local`) quebraram o boot e foram revertidas; `-march=native`
+  não é usado (alvo final ARM64).
 - O desfoque forte nos créditos da abertura é efeito cinematográfico/DOF intencional.
 - Alvo secundário Switch (ARM64/deko3d) ainda não tem backend no SDK v0.11; exige port de
   plataforma/renderer e controles de resolução <1x/qualidade/threads (ver ADR).

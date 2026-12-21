@@ -14,7 +14,11 @@ Xenos → D3D12.
   (headless com GPU handshake; boot lógico documentado em `docs/PROJECT_STATE.md`).
 - **Docs:** `docs/PHASE2_PLAN.md`, `docs/adr/0001-renderer-integration.md`,
   `docs/CRASH_TRIAGE.md`, `docs/HLE_STATUS.md`, `docs/SHADER_LOG.md`.
-- **Patches do SDK:** `patches/README.md` (`runtime-fixes` + `codegen-fix`; instrumentação temporária removida).
+- **Otimização de host (Fase 3):** `gpu.xenos.execute_unclipped_draw_vs_on_cpu = true` em
+  `rexglue_mgs5/resources/mgs5.toml` elevou o Release (i3-10100F + RX550, 1280×720) de
+  ~23,6–23,7 → ~37,0–37,2 fps no boot/loading e ~19,05 → ~27,30 fps no prólogo jogável; o gargalo
+  restante no host é GPU (~98–100%).
+- **Patches do SDK:** `patches/README.md` (`runtime-fixes` + `codegen-fix` + `runtime-perf`; instrumentação temporária removida).
 
 ## Clean-room
 

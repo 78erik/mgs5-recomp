@@ -40,6 +40,7 @@
   `-march=native` descartado (alvo ARM64). `app.cache_root` funciona (67 shaders/80 pipelines em
   2/11 ms no warm, ~27 KB) mas não muda o FPS sustentado. Próximos: otimização de threading/backoff,
   resolução interna <1x, cache pré-compilado e port ARM64/Switch (sem backend no SDK v0.11).
+  **Atualização Fase 3 (2026-12-21):** o gargalo dominante é GPU (~98–100% no engine 3D; `msUntilRenderComplete` ≈ intervalo do frame) e o custo é quase fixo por frame, não pixels. `gpu.xenos.execute_unclipped_draw_vs_on_cpu = true` (padrão em `resources/mgs5.toml`) subiu o boot/loading de 23,6–23,7 para 37,0–37,2 fps e o prólogo jogável de 19,05 para 27,30 fps (+43%, CPU 592% → 541%). `WriteKernelTime` agora é limitado a 1 ms e eliminou o hotspot de `NtQueryInformationThread`; `MaybeYield` híbrido foi revertido. Ainda em aberto: resolução interna <1×, port ARM64/Switch e orçamento de GPU do Switch.
 - **Input/gameplay contínuo:** controle USB real reconhecido (`sdl3,xinput`, 580 mappings);
   right stick/câmera, perfil (`XamShowKeyboardUI`/aniversário), avatar e opções de menu validados.
   No build limpo/regenerado, o save retomou em **CONTINUE → loading → prólogo jogável**

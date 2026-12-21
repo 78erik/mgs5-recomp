@@ -1,6 +1,6 @@
 ﻿# Patches locais do ReXGlue SDK (v0.11.0) para MGS5
 
-O SDK usado no spike fica em `G:\tools\rexglue-sdk` (fora do repositório do jogo). Este patch registra a única alteração local mantida no SDK.
+O SDK usado no spike fica em `G:\tools\rexglue-sdk` (fora do repositório do jogo). Os patches abaixo registram as alterações locais mantidas no SDK.
 
 ## `rexglue-mgs5-runtime-fixes.patch` (manter)
 
@@ -40,6 +40,24 @@ git -C G:\tools\rexglue-sdk apply G:\pro\recomp\patches\rexglue-mgs5-codegen-fix
 Depois, reconstruir/instalar o SDK e rodar `rexglue codegen` novamente para regenerar o C++
 com os branches resolvidos.
 
+## `rexglue-mgs5-runtime-perf.patch` (manter)
+
+Otimização de runtime medida na Fase 3 (host x86-64; também ajuda o port ARM64):
+
+- `src/kernel/kernel_thread.cpp`: `KernelThread::WriteKernelTime()` era chamado em toda espera,
+  delay e yield e fazia `GetCurrentThreadCPUTime()` → `GetThreadTimes` → syscall
+  `NtQueryInformationThread` (~17% das amostras de CPU no boot). Agora há um cache `thread_local`
+  (`steady_clock`) que atualiza `kernel_time` no máximo a cada 1 ms por thread e força a consulta
+  exata em `WriteExitState()`. O hotspot de syscall desapareceu; FPS não muda, CPU do host cai.
+- O `MaybeYield()` híbrido (`YieldProcessor` + yield a cada 32) foi experimentado e revertido por
+  não ter ganho consistente de FPS; `MaybeYield()` permanece `SwitchToThread()`.
+
+Aplicar (no checkout do SDK):
+
+```powershell
+git -C G:\tools\rexglue-sdk apply G:\pro\recomp\patches\rexglue-mgs5-runtime-perf.patch
+```
+
 ## Instrumentação temporária (removida na limpeza da Fase 2)
 
 Durante 2C–2E o SDK local teve instrumentação temporária para diagnóstico/automação:
@@ -47,12 +65,13 @@ Durante 2C–2E o SDK local teve instrumentação temporária para diagnóstico/
 (`REX_TEST_AUTO_A..I_*`, eixos `LX/LY/RX/RY`) e resposta automática do prompt
 `XamShowKeyboardUI` (`REX_TEST_AUTO_KEYBOARD_TEXT`).
 
-Ela foi **removida do SDK** na limpeza (e reaplicada apenas durante a validação final de gameplay,
-sendo removida novamente em seguida): o diff local agora contém apenas
-`rexglue-mgs5-runtime-fixes.patch` + `rexglue-mgs5-codegen-fix.patch`, e as DLLs Release/Debug
-instaladas (`rexxam`, `rexgpu-xenos-d3d12`) estão sem instrumentação. Se precisar reproduzir os
-testes automatizados antigos, o patch temporário está no histórico do git do repositório
-(commits até `f824acc`, arquivo `patches/rexglue-mgs5-debug-instrumentation.patch`).
+Ela foi **removida do SDK** na limpeza (e reaplicada apenas durante as validações finais de gameplay
+das Fases 2 e 3, sendo removida novamente em seguida): o diff local agora contém apenas
+`rexglue-mgs5-runtime-fixes.patch` + `rexglue-mgs5-codegen-fix.patch` +
+`rexglue-mgs5-runtime-perf.patch`, e as DLLs Release/Debug instaladas (`rexxam`, `rexgpu-xenos-d3d12`,
+`rexbase`, `rexkernel`) estão sem instrumentação. Se precisar reproduzir os testes automatizados
+antigos, o patch temporário está no histórico do git do repositório (commits até `f824acc`, arquivo
+`patches/rexglue-mgs5-debug-instrumentation.patch`).
 
 ## Build do SDK (Debug + Release)
 

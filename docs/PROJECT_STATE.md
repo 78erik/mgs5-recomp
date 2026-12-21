@@ -16,20 +16,14 @@
   é opcional.
 - **Abertura/“texturas bugadas”:** investigado — créditos sobre hospital desfocado e despertar com
   visão turva são DOF/efeito cinematográfico intencional; hospital/prólogo renderiza nítido.
-- **Desempenho:** ~21–24 fps no Release (i3-10100F + RX550, 1280×720/640×360; GPU ~98% a 720p;
-  5 threads guest saturadas, ~500–600% CPU). Com afinidade em **3 núcleos**, cai para **14,5–16,1 fps**
-  (~260–270% CPU). `app.cache_root` habilitado (sem ganho de FPS sustentado). Flags de codegen
-  (`*_as_local`) quebraram o boot e foram revertidas; `-march=native` descartado (alvo ARM64).
-- **Fixes do SDK:** apenas `patches/rexglue-mgs5-runtime-fixes.patch` (`WorkspaceHeap::Reinitialize`,
-  `XamEnumerate`). A instrumentação temporária foi **removida** do SDK e as DLLs Release/Debug foram
-  recompiladas/instaladas sem ela; smoke test limpo passou pelo `run_mgs5.ps1`.
+- **Desempenho e otimização (Fase 3, 2026-12-21):** o FPS no host é limitado por GPU (engine 3D ~98–100% via PDH; `msUntilRenderComplete` ≈ intervalo do frame; reduzir janela/video mode não muda FPS). Com `gpu.xenos.execute_unclipped_draw_vs_on_cpu = true` em `resources/mgs5.toml` (estima `max_y` de draws sem clip rodando o VS na CPU e encolhe a altura usada do render target/EDRAM), PresentMon 1280×720/vsync off no i3-10100F + RX550: **boot/loading 23,6–23,7 → 37,0–37,2 fps** (CPU ~530–539% → ~416–446%) e **prólogo jogável 19,05 → 27,30 fps (+43%)** (CPU 592% → 541%, renderDone 47,3 → 30,3 ms). `--gpu.xenos.execute_unclipped_draw_vs_on_cpu=false` volta a ~24 fps. Sem o default, o baseline antigo era boot 23,7 fps / 3 núcleos 14,5–16,1 fps (~260–270% CPU); `app.cache_root` habilitado (sem ganho de FPS sustentado); flags de codegen `*_as_local` e `-march=native` descartadas.
+- **Fixes/otimizações do SDK:** `patches/rexglue-mgs5-runtime-fixes.patch` (`WorkspaceHeap::Reinitialize`, `XamEnumerate`), `patches/rexglue-mgs5-codegen-fix.patch` (`GetFunctionContaining` + teste de regressão) e `patches/rexglue-mgs5-runtime-perf.patch` (`KernelThread::WriteKernelTime` limitado a 1 ms por thread via QPC/steady_clock, com atualização exata na saída; removeu o syscall `NtQueryInformationThread`/~17% das amostras). O `MaybeYield` híbrido foi testado e revertido (sem ganho consistente). A instrumentação temporária (`REX_TEST_AUTO_*`, `[dbg-swap]`, `REX_DUMP_FRAME`) foi reaplicada só para validar gameplay e **removida** novamente; DLLs Release/Debug limpas reinstaladas/verificadas sem strings.
+- **Validação final:** Release e Debug limpos buildam e passam smoke; Release limpo com config padrão (sem flags): **37,14 fps / CPU 432% / 0 erros** no boot (PresentMon, janela 1280×720); Debug limpo sobe e carrega `rexkerneld.dll`. Gameplay medido com harness temporário (removido depois): 27,30 fps (vscpu) vs 19,05 fps (base), sem erros.
 - **Codegen:** bug dos branches internos de `sub_840269A0` corrigido no gerador (`GetFunctionContaining`
   percorre candidatos anteriores; patch `patches/rexglue-mgs5-codegen-fix.patch` + teste de regressão);
   `rexglue codegen` regenerou 1176 arquivos sem alterações de conteúdo e sem avisos de branch não resolvido.
-- **Validação final:** Release e Debug limpos buildam e passam smoke; PresentMon no Release: 23,7 fps base (CPU ~544–564%), cap 20 fps 18,7 fps/CPU 516%, 3 núcleos 16,6–17,4 fps/CPU ~267–269% (knobs de prioridade/afinidade/async sem ganho relevante; resolução/cap não aliviam CPU).
 - **Port ARM64/Switch:** spike Linux ARM64 em Docker/QEMU configurou `linux-arm64` (Clang 21 + GCC 13, Vulkan ON) e gerou `librexbase.so`/`librexppc.so`/`librexkernel.so`/`librexapp.so` ELF64 AArch64 (`e_machine=0xB7`); build completo inviável sob QEMU (>70 min) — ver `docs/ARM64_BRINGUP.md`. Android NDK 27/28 tem Clang 19 (<20) e falta `rex/main_android.h`; devkitA64 GCC16.1+libnx sem deko3d; Windows ARM64 sem CRT MSVC.
-- **Aberto:** passada manual opcional com controle físico; otimização profunda de CPU/GPU e port ARM64/Switch (ver auditoria).
-  profunda de CPU/GPU e port ARM64/Switch (resolução <1x, threads/afinidade, backend deko3d/Vulkan).
+- **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), resolução interna <1× e orçamento de CPU/GPU do Switch.
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
 referência/fallback; o estado histórico dele segue abaixo._

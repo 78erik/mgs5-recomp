@@ -16,3 +16,9 @@ game_root = "../game/Metal Gear Solid V The Phantom Pain/Metal Gear Solid V The 
 drivers = "sdl3,xinput"
 # Optional shader/pipeline cache directory (relative to current directory):
 # cache_root = "cache"
+
+[gpu.xenos]
+# Draws sem clip costumam ter scissor/altura gigantes; rodar o VS no CPU estima o max_y
+# real e encolhe a altura usada do render target/EDRAM. Evita clears/resolves enormes:
+# boot/loading ~23.6 -> ~37.0 fps; prologo jogavel ~19.1 -> ~27.3 fps (RX550, i3-10100F).
+execute_unclipped_draw_vs_on_cpu = true

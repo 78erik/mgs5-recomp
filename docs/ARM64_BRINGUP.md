@@ -70,8 +70,11 @@ depois compilar e testar em dispositivo/emulador ARM64.
   prático sem alterar o renderer é `ui.video_mode_*`, mínimo 640×480, com upscale para a
   janela; escala <1× real em `gpu.resolution_scale_*` é alteração estrutural).
 - Dados de CPU no host (i3-10100F): 23,7 fps em 8 threads lógicos; 16,5 fps em 3 núcleos
-  físicos (`0x15`, ~2,7 núcleos ocupados). Os A57 do Switch são muito mais lentos que o i3,
-  então o port exigirá otimizações profundas de CPU/codegen e cortes de GPU.
+  físicos (`0x15`, ~2,7 núcleos ocupados). Com a otimização de host da Fase 3
+  (`gpu.xenos.execute_unclipped_draw_vs_on_cpu = true`), o boot/loading sobe para ~37 fps e o
+  prólogo jogável para ~27,3 fps (CPU ~541%); o gargalo restante no host é GPU (~98–100%).
+  Os A57 do Switch são muito mais lentos que o i3, então o port ainda exigirá otimizações
+  profundas de CPU/codegen, resolução interna <1× e backend deko3d/Vulkan.
 
 ## Windows ARM64
 
