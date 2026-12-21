@@ -17,9 +17,9 @@
 - **Fixes do SDK (patch a manter):** `patches/rexglue-mgs5-runtime-fixes.patch`
   (`WorkspaceHeap::Reinitialize`, `XamEnumerate`). Instrumentação temporária em
   `patches/rexglue-mgs5-debug-instrumentation.patch` (remover na limpeza).
-- **Aberto:** confirmar com o usuário o trecho exato das "texturas bugadas" da abertura (o
-  desfoque dos créditos parece efeito cinematográfico; hospital/prólogo renderiza nítido);
-  otimização profunda de CPU; validação de gameplay contínuo; limpeza da instrumentação.
+- **Abertura/“texturas bugadas”:** investigado — os créditos sobre hospital desfocado e o despertar com visão turva são efeito cinematográfico/DOF intencional (capturas do usuário e frames Release); o hospital/prólogo renderiza nítido e sem erros de GPU. Não é bug de textura.
+- **Perfil/prólogo (2E):** right stick validado (moveu câmera), `XamShowKeyboardUI` respondido via harness (`Snake`), tela de nome/aniversário concluída (left stick baixo/direita + A) e cutscene in-engine do prólogo executada até **CUSTOMIZE > AVATAR**; sem crashes/erros após patch local do branch de codegen `0x84026B34 -> 0x84026B3C`. Em validação: avatar e gameplay contínuo.
+- **Aberto:** entrar no gameplay contínuo/validar input real; otimização profunda de CPU; limpeza da instrumentação temporária; corrigir no gerador o branch de codegen e regenerar.
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
 referência/fallback; o estado histórico dele segue abaixo._

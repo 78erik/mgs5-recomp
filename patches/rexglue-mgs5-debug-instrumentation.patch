@@ -192,7 +192,7 @@ index 5d8983cd..7ebc36af 100644
      case DXGI_ERROR_DEVICE_REMOVED:
        return PaintResult::kGPULostExternally;
 diff --git a/src/xam/xam_input.cpp b/src/xam/xam_input.cpp
-index 1d672e7b..8fd28419 100644
+index 1d672e7b..9420ff6a 100644
 --- a/src/xam/xam_input.cpp
 +++ b/src/xam/xam_input.cpp
 @@ -9,6 +9,10 @@
@@ -206,7 +206,7 @@ index 1d672e7b..8fd28419 100644
  #include <rex/ppc/hook.h>
  #include <rex/hid/input_system.h>
  #include <rex/xam/input.h>
-@@ -106,6 +110,77 @@ u32 XamInputGetCapabilitiesEx_entry(u32 unk, u32 user_index, u32 flags,
+@@ -106,6 +110,115 @@ u32 XamInputGetCapabilitiesEx_entry(u32 unk, u32 user_index, u32 flags,
    return kernel::X_ERROR_SUCCESS;
  }
  
@@ -220,6 +220,11 @@ index 1d672e7b..8fd28419 100644
 +  u64 hold_ms = 250;
 +  u64 count = 0;
 +  u16 mask = 0;
++  bool set_axes = false;
++  i16 lx = 0;
++  i16 ly = 0;
++  i16 rx = 0;
++  i16 ry = 0;
 +};
 +
 +TestAutoButtonConfig LoadTestAutoButton(const char* prefix, u16 default_mask) {
@@ -248,6 +253,19 @@ index 1d672e7b..8fd28419 100644
 +  if (!count.empty()) cfg.count = std::strtoull(count.c_str(), nullptr, 10);
 +  const std::string mask = read_env("MASK");
 +  if (!mask.empty()) cfg.mask = static_cast<u16>(std::strtoull(mask.c_str(), nullptr, 16));
++  auto read_axis = [&](const char* suffix, i16& out_value) {
++    const std::string value = read_env(suffix);
++    if (value.empty()) return;
++    long v = std::strtol(value.c_str(), nullptr, 10);
++    if (v < -32768) v = -32768;
++    if (v > 32767) v = 32767;
++    out_value = static_cast<i16>(v);
++    cfg.set_axes = true;
++  };
++  read_axis("LX", cfg.lx);
++  read_axis("LY", cfg.ly);
++  read_axis("RX", cfg.rx);
++  read_axis("RY", cfg.ry);
 +  if (cfg.period_ms == 0) cfg.enabled = false;
 +  return cfg;
 +}
@@ -266,7 +284,15 @@ index 1d672e7b..8fd28419 100644
 +  if (phase >= cfg.hold_ms) return;
 +  const u16 buttons = static_cast<u16>(out->gamepad.buttons.Get() | cfg.mask);
 +  out->gamepad.buttons.Set(buttons);
-+  REXXAM_TRACE("{} injected mask {:#x} (elapsed={} cycle={})", tag, cfg.mask, elapsed, cycle);
++  if (cfg.set_axes) {
++    out->gamepad.thumb_lx = cfg.lx;
++    out->gamepad.thumb_ly = cfg.ly;
++    out->gamepad.thumb_rx = cfg.rx;
++    out->gamepad.thumb_ry = cfg.ry;
++  }
++  if (cfg.mask != 0) {
++    REXXAM_TRACE("{} injected mask {:#x} (elapsed={} cycle={})", tag, cfg.mask, elapsed, cycle);
++  }
 +}
 +
 +void ApplyTestAutoInput(X_INPUT_STATE* out) {
@@ -274,9 +300,21 @@ index 1d672e7b..8fd28419 100644
 +  static const TestAutoButtonConfig cfg_a = LoadTestAutoButton("REX_TEST_AUTO_A_", rex::xam::kXInputGamepadA);
 +  static const TestAutoButtonConfig cfg_b = LoadTestAutoButton("REX_TEST_AUTO_B_", rex::xam::kXInputGamepadStart);
 +  static const TestAutoButtonConfig cfg_c = LoadTestAutoButton("REX_TEST_AUTO_C_", rex::xam::kXInputGamepadA);
++  static const TestAutoButtonConfig cfg_d = LoadTestAutoButton("REX_TEST_AUTO_D_", rex::xam::kXInputGamepadA);
++  static const TestAutoButtonConfig cfg_e = LoadTestAutoButton("REX_TEST_AUTO_E_", rex::xam::kXInputGamepadA);
++  static const TestAutoButtonConfig cfg_f = LoadTestAutoButton("REX_TEST_AUTO_F_", rex::xam::kXInputGamepadA);
++  static const TestAutoButtonConfig cfg_g = LoadTestAutoButton("REX_TEST_AUTO_G_", rex::xam::kXInputGamepadA);
++  static const TestAutoButtonConfig cfg_h = LoadTestAutoButton("REX_TEST_AUTO_H_", rex::xam::kXInputGamepadA);
++  static const TestAutoButtonConfig cfg_i = LoadTestAutoButton("REX_TEST_AUTO_I_", rex::xam::kXInputGamepadA);
 +  ApplyTestAutoButton(out, cfg_a, t0, "REX_TEST_AUTO_A");
 +  ApplyTestAutoButton(out, cfg_b, t0, "REX_TEST_AUTO_B");
 +  ApplyTestAutoButton(out, cfg_c, t0, "REX_TEST_AUTO_C");
++  ApplyTestAutoButton(out, cfg_d, t0, "REX_TEST_AUTO_D");
++  ApplyTestAutoButton(out, cfg_e, t0, "REX_TEST_AUTO_E");
++  ApplyTestAutoButton(out, cfg_f, t0, "REX_TEST_AUTO_F");
++  ApplyTestAutoButton(out, cfg_g, t0, "REX_TEST_AUTO_G");
++  ApplyTestAutoButton(out, cfg_h, t0, "REX_TEST_AUTO_H");
++  ApplyTestAutoButton(out, cfg_i, t0, "REX_TEST_AUTO_I");
 +}
 +
 +}  // namespace
@@ -284,7 +322,7 @@ index 1d672e7b..8fd28419 100644
  u32 XamInputGetState_entry(u32 user_index, u32 flags, GuestPtrT<X_INPUT_STATE> input_state) {
    if (CurrentXAM().CountInputStateCall() <= 5) {
      REXXAM_TRACE("XAM XamInputGetState called: user={}, flags=0x{:X}", static_cast<u32>(user_index),
-@@ -128,6 +203,7 @@ u32 XamInputGetState_entry(u32 user_index, u32 flags, GuestPtrT<X_INPUT_STATE> i
+@@ -128,6 +241,7 @@ u32 XamInputGetState_entry(u32 user_index, u32 flags, GuestPtrT<X_INPUT_STATE> i
    if (input_state) {
      X_INPUT_STATE* out = input_state;
      *out = ToXInputState(*result);
@@ -292,3 +330,42 @@ index 1d672e7b..8fd28419 100644
    }
    return kernel::X_ERROR_SUCCESS;
  }
+diff --git a/src/xam/xam_ui.cpp b/src/xam/xam_ui.cpp
+index ccb10f2c..b8e5b2c8 100644
+--- a/src/xam/xam_ui.cpp
++++ b/src/xam/xam_ui.cpp
+@@ -12,6 +12,7 @@
+ #include <atomic>
+ #include <chrono>
+ #include <cstring>
++#include <cstdlib>
+ #include <functional>
+ #include <memory>
+ #include <mutex>
+@@ -286,6 +287,26 @@ u32 XamShowKeyboardUI_entry(u32 user_index, u32 flags, MappedWString default_tex
+ 
+   auto buffer_size = static_cast<size_t>(buffer_length) * 2;
+ 
++  std::string auto_keyboard_text;
++  {
++    char* raw = nullptr;
++    size_t raw_len = 0;
++    if (_dupenv_s(&raw, &raw_len, "REX_TEST_AUTO_KEYBOARD_TEXT") == 0 && raw) {
++      auto_keyboard_text = raw;
++      std::free(raw);
++    }
++  }
++  if (!auto_keyboard_text.empty()) {
++    auto run = [text_in = auto_keyboard_text, buffer, buffer_length]() -> kernel::X_RESULT {
++      std::string padded = text_in;
++      padded.resize(static_cast<size_t>(buffer_length) + 1, '\0');
++      auto text = rex::string::ToUTF16(padded);
++      rex::string::CopyAndSwapTruncating(buffer, text, buffer_length);
++      return kernel::X_ERROR_SUCCESS;
++    };
++    return XAMDispatchHeadless(run, overlapped.GetGuestAddress());
++  }
++
+   kernel::X_RESULT result;
+   if (GetXAMSettings().headless->Get() || !HasWindow()) {
+     auto run = [default_text, buffer, buffer_length, buffer_size]() -> kernel::X_RESULT {

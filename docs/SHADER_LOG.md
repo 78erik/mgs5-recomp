@@ -21,3 +21,8 @@
   cold run created cache files (5,556 B `.xpso` + 20,624 B `.xsh`); warm run log:
   `Translated 64 shaders from the storage in 2 milliseconds` and `Created 77 graphics pipelines ... from the storage in 11 milliseconds`.
   No GPU errors/warnings; only known `argv.txt`/`XMsgStartIORequestEx` noise.
+
+## Non-bugs / Visual Effects
+- Opening credits and hospital waking sequence appear heavily blurred/defocused in user captures and
+  Release frames 2700-4800; this is intentional depth-of-field/vision blur (sharp hospital from frame
+  4950 on, red stylized montage clean). No shader translation failures or GPU warnings observed.

@@ -91,9 +91,10 @@ quente, mas não aumenta o FPS sustentado (limitado pelas threads guest).
 Instrumentação temporária documentada em `../patches/rexglue-mgs5-debug-instrumentation.patch`
 (não faz parte do build distribuível; remover na limpeza da Fase 2):
 
-- `REX_TEST_AUTO_A_*`, `REX_TEST_AUTO_B_*`, `REX_TEST_AUTO_C_*`
-  (`START_MS`, `PERIOD_MS`, `HOLD_MS`, `COUNT`, `MASK` hex) injetam botões no
-  `XamInputGetState` (ex.: `MASK=1000` = A, `MASK=10` = Start).
+- `REX_TEST_AUTO_A_*` .. `REX_TEST_AUTO_I_*` (`START_MS`, `PERIOD_MS`, `HOLD_MS`, `COUNT`,
+  `MASK` hex, e eixos opcionais `LX/LY/RX/RY` int16) injetam botões/sticks no
+  `XamInputGetState` (ex.: `MASK=1000` = A, `MASK=10` = Start, `RY=30000` = right stick para cima).
+- `REX_TEST_AUTO_KEYBOARD_TEXT` responde ao prompt `XamShowKeyboardUI` (ex.: nome no prólogo).
 - `REX_DUMP_FRAME`/`REX_DUMP_PATH`: dump do backbuffer D3D12 para PPM em frames
   escolhidos (usado para capturas offscreen).
 - `[dbg-swap]` no log do driver D3D12 a cada swap (primeiros 10 e depois a cada 100).
