@@ -26,7 +26,9 @@
 - **Codegen:** bug dos branches internos de `sub_840269A0` corrigido no gerador (`GetFunctionContaining`
   percorre candidatos anteriores; patch `patches/rexglue-mgs5-codegen-fix.patch` + teste de regressão);
   `rexglue codegen` regenerou 1176 arquivos sem alterações de conteúdo e sem avisos de branch não resolvido.
-- **Aberto:** passada manual opcional com controle físico; otimização profunda de CPU/GPU e port ARM64/Switch (resolução <1x, threads/afinidade, backend deko3d/Vulkan).
+- **Validação final:** Release e Debug limpos buildam e passam smoke; PresentMon no Release: 23,7 fps base (CPU ~544–564%), cap 20 fps 18,7 fps/CPU 516%, 3 núcleos 16,6–17,4 fps/CPU ~267–269% (knobs de prioridade/afinidade/async sem ganho relevante; resolução/cap não aliviam CPU).
+- **Port ARM64/Switch (auditoria):** há devkitA64 GCC16.1+libnx (sem deko3d), Android NDK 27/28 (Clang 19 < 20; `rex/main_android.h` ausente), Docker linux/arm64 via QEMU ok, Windows ARM64 sem CRT MSVC. Bloqueado por toolchain/backend; próximos passos: toolchain Android Clang≥20 + camada Android, host Linux ARM64 nativo, ou spike Switch libnx/deko3d + resolução <1x.
+- **Aberto:** passada manual opcional com controle físico; otimização profunda de CPU/GPU e port ARM64/Switch (ver auditoria).
   profunda de CPU/GPU e port ARM64/Switch (resolução <1x, threads/afinidade, backend deko3d/Vulkan).
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como

@@ -204,6 +204,10 @@
 - **Codegen fix no gerador validado:** `FunctionGraph::GetFunctionContaining` corrigido (blocos out-of-line com funções intermediárias), patch `rexglue-mgs5-codegen-fix.patch` + teste de regressão; `rexglue codegen --ignore-stamp` (1005 s) regenerou com `0 written / 1176 unchanged` e **sem** avisos de branch não resolvido; build Release ok.
 - **Gameplay contínuo validado:** save → CONTINUE → loading → prólogo jogável (Snake rastejando, HUD MAP/MOVE, câmera/movimento/crawl até a porta) no build limpo/regenerado, sem erros; capturas em `capturas/release_gameplay/`. Harness temporário reaplicado só para o teste e removido de novo; SDK/DLLs finais contêm apenas runtime-fixes + codegen-fix.
 
+- **Benchmark PresentMon (clean Release) e auditoria ARM64/Switch:** baseline 23,7–23,8 fps (CPU ~544–564%); cap 20 fps = 18,7 fps/CPU 516% (pouco alívio de CPU); 3 núcleos = 16,6–17,4 fps/CPU ~267–269%; prioridades/afinidades/async sem ganho relevante (async off+pipeline threads=1 ~+3,5% marginal). Ambiente ARM64 parcial: devkitA64 GCC16.1+libnx (sem deko3d), Android NDK 27/28 (Clang 19 < 20; falta `rex/main_android.h`), Docker linux/arm64 QEMU ok, Windows ARM64 sem CRT MSVC. Port Switch/Android continua bloqueado por toolchain/suporte de plataforma; build Debug limpo do projeto em validação.
+
+- **Build Debug limpo validado:** build Debug (594 alvos, exit 0, `Debug/mgs5.exe` 175 MB) e smoke de 15 s via launcher (vivo, CPU ~420%, 0 erros, 580 mappings, controle conectado); DLLs Debug limpas verificadas.
+
 ## Primeiros passos (semana 1 de 2B)
 
 1. Inspecionar `G:\tools\rexglue-sdk\src\gpu\xenos` e `G:\tools\rexglue-sdk\out\build\win-amd64`; mapear API de entrada (memória física, ring, callbacks, present) e dependências.
