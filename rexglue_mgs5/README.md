@@ -122,3 +122,5 @@ durante a validação final de gameplay e removido em seguida). O SDK local cont
 - O desfoque forte nos créditos da abertura é efeito cinematográfico/DOF intencional.
 - Alvo secundário Switch (ARM64/deko3d) ainda não tem backend no SDK v0.11; exige port de
   plataforma/renderer e controles de resolução <1x/qualidade/threads (ver ADR).
+- Cross-compile Linux ARM64 (Fase 3): SDK completo e `mgs5` Linux ARM64 (PIE 134,9 MB)
+  gerados; scripts em `../docs/arm64-cross/` e resultados/smoke em `../docs/ARM64_BRINGUP.md`.

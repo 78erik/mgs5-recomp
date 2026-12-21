@@ -47,6 +47,44 @@ adequado para o build completo nem para medir FPS; é preciso host/CI ARM64 nati
 cross-compile com sysroot. O container foi encerrado com `wsl --shutdown` para liberar a CPU
 (o Docker Desktop pode exigir restart).
 
+## Linux ARM64 — cross-compile nativo x86-64 → AArch64 (2026-12-21)
+
+Para eliminar o custo do QEMU, o SDK foi cross-compilado com Clang 21 x86-64 rodando
+nativamente em container amd64, usando o rootfs ARM64 do spike anterior como sysroot; o
+projeto mgs5 foi então cross-compilado no próprio host Windows com Clang 23 (após o container
+de 2 GB estourar no PCH). Scripts reproduzíveis em `docs/arm64-cross/` (Dockerfile, toolchains,
+configure e skip de codegen).
+
+- **Imagem `rexglue-arm64-cross:latest` (amd64, 2.75 GB):** build multi-stage
+  (`rexglue-arm64-base` arm64 copiado para `/sysroot` + `ubuntu:26.04` amd64 com
+  `clang-21`, `lld-21`, `cmake`, `ninja-build`, `pkg-config`, `binutils`, `file` e
+  `python3`, exigido pelo `find_host_package(PythonInterp 3)` do glslang).
+- **Toolchain:** `CMAKE_SYSTEM_NAME=Linux`, `CMAKE_SYSTEM_PROCESSOR=aarch64`,
+  `CMAKE_SYSROOT=/sysroot`, `clang-21 --target=aarch64-linux-gnu` com
+  `CMAKE_ASM_COMPILER_TARGET` (os `.S` NEON do FFmpeg não herdam o target C),
+  `-fuse-ld=lld`, `REXGLUE_GCC_INSTALL_DIR=/sysroot/usr/lib/gcc/aarch64-linux-gnu/13`
+  (`--gcc-install-dir`), `PKG_CONFIG_SYSROOT_DIR=/sysroot` e `PKG_CONFIG_LIBDIR` do
+  multiarch. `find_package(Vulkan 1.4.313)` encontrou 1.4.341 no sysroot; X11-xcb,
+  Wayland e Iconv ok.
+- **SDK Linux ARM64 (completo):** `Platform: linux-arm64`, Clang 21.1.8, C++23,
+  `GPU: D3D12=OFF Vulkan=ON`, `Tracy=OFF`, `Perf Counters=ON`; build Release
+  **961/961 alvos em 531 s** (contra >70 min parciais sob QEMU) e install de **38 MB**
+  em `/work/install`. Todos os artefatos verificados com `readelf -h` (`ELF64`,
+  `Machine: AArch64`): `rexglue` (3,3 MB) e 16 `librex*.so` — base, ppc, kernel, app,
+  gpu, gpu-xenos-null/vulkan, apu(-sdl3), hid(-sdl3), ui(-sdl3), filesystem, xam, xbdm —
+  além de `libSDL3.so.0.4.14`. Cópias no host em
+  `G:\tools\rexglue-sdk-arm64-cross-out\linux-arm64` e `...\install`.
+- **Projeto `mgs5`:** Linux ARM64 cross-compilado no host Windows (Clang 23.1.5 `--target=aarch64-linux-gnu --sysroot=G:/tools/arm64-sysroot`, `-fuse-ld=lld`): configure ok, codegen executado pelo `rexglue.exe` nativo (0 written/1176 unchanged/1 module up-to-date em 0,1 s; o ELF AArch64 não executa no Windows), build **592/592 passos** com `-j2` em ~34 min (log 19:15:51–19:50:07; PCH ~93 s) e exit 0. Resultado: `mgs5` **ELF64 AArch64 PIE** de 134.947.384 B (interpreter `/lib/ld-linux-aarch64.so.1`; NEEDED `librexxam.so`, `librexxbdm.so`, `librexapp.so`, `librexkernel.so`, `librexppc.so`, `librexbase.so`, `libstdc++.so.6`, `libm.so.6`, `libgcc_s.so.1`, `libc.so.6`) + 17 libs runtime copiadas ao lado (16 `librex*.so` + `libSDL3.so.0`), em `G:\tools\rexglue-mgs5-arm64-out\linux-arm64` (build em `G:\tools\arm64-cross\mgs5-host-build`). O container/WSL de 2 GB estourou no PCH (`-j4`) e o build foi feito no host com ~3,5 GB livres; `CMAKE_SUPPRESS_REGENERATION=ON` evitou reconfiguração no build.
+- **Smoke QEMU arm64 (sem GPU):** `rexglue --help` sob `qemu-user` (`rexglue-arm64-base`) imprimiu o help e saiu 0; `mgs5` com `SDL_VIDEODRIVER=dummy` carregou os 12 módulos AArch64 (`rexfilesystem`, `rexhid`, `rexapu`, `rexui`, `rexgpu`, `rexxam`, `rexxbdm`, `rexkernel`, `rexapu-sdl3`, `rexhid-sdl3`, `rexui-sdl3`, `rexgpu-xenos-vulkan`), inicializou input e `SDL video driver: dummy`, e falhou como esperado em `rexui` por não haver display (`module 'rexui' failed to init, the app needs a window...`). Execução real/FPS exige host/VM Linux ARM64 com Vulkan/GPU; QEMU serve só para loader/smoke.
+- **Ambiente:** `.wslconfig` original (2 GB/2 CPUs/swap 0) restaurado, `G:\wsl-swap.vhdx` removido e Docker Desktop reiniciado ao final; scripts em `docs/arm64-cross/`.
+- **Limitações:** o binário AArch64 ainda precisa de host/VM ARM64 com Vulkan para abrir
+  janela/medir FPS; `qemu-user` serve só para smoke de loader/execução inicial (o sysroot
+  tem Vulkan loader, mas não ICD/GPU). Para Switch continuam necessários camada libnx,
+  backend deko3d/Vulkan e escala de resolução <1×. O build em container exige memória
+  suficiente no VM Docker: com `.wslconfig` em 2 GB/2 CPUs/swap 0 o PCH do `mgs5_recompiled`
+  derrubou o engine; a tentativa de 3 GB/4 CPUs + swap de 4 GB não foi viável no host de
+  16 GB, então o `mgs5` foi compilado no host Windows e o `.wslconfig` original restaurado.
+
 ## Android ARM64 — bloqueios atuais
 
 - `ANDROID_HOME=G:\Nova pasta\android_S` contém NDK `27.1.12297006` e `28.2.13676358`;
@@ -66,9 +104,10 @@ depois compilar e testar em dispositivo/emulador ARM64.
   `libnx` (threads/FS/HID/Áudio) nem renderer `deko3d` no SDK.
 - Port necessário: camada de plataforma libnx + backend de renderer (deko3d ou
   Vulkan/alternativa) + pipeline de shaders + orçamento de memória/banda (4 GB
-  compartilhados) + perfis portátil/docked + resolução interna baixa (hoje o controle
-  prático sem alterar o renderer é `ui.video_mode_*`, mínimo 640×480, com upscale para a
-  janela; escala <1× real em `gpu.resolution_scale_*` é alteração estrutural).
+  compartilhados) + perfis portátil/docked + resolução interna baixa (o teste de
+  `ui.video_mode_*` mostrou que 640×480 só altera o display/presenter: o guest frontbuffer
+  continua 1280×720 e o FPS ~37,3 não muda; escala <1× real em `gpu.resolution_scale_*` é
+  alteração estrutural do renderer).
 - Dados de CPU no host (i3-10100F): 23,7 fps em 8 threads lógicos; 16,5 fps em 3 núcleos
   físicos (`0x15`, ~2,7 núcleos ocupados). Com a otimização de host da Fase 3
   (`gpu.xenos.execute_unclipped_draw_vs_on_cpu = true`), o boot/loading sobe para ~37 fps e o

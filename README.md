@@ -18,6 +18,7 @@ Xenos → D3D12.
   `rexglue_mgs5/resources/mgs5.toml` elevou o Release (i3-10100F + RX550, 1280×720) de
   ~23,6–23,7 → ~37,0–37,2 fps no boot/loading e ~19,05 → ~27,30 fps no prólogo jogável; o gargalo
   restante no host é GPU (~98–100%).
+- **Cross-compile Linux ARM64 (Fase 3):** SDK completo `linux-arm64` (16 `librex*.so` + `rexglue` ELF64 AArch64; 961 alvos em 531 s) e `mgs5` Linux ARM64 (PIE 134,9 MB, 592 passos; runtime `.so` ao lado em `G:\tools\rexglue-mgs5-arm64-out\linux-arm64`); scripts em `docs/arm64-cross/`, detalhes e smoke QEMU em `docs/ARM64_BRINGUP.md`.
 - **Patches do SDK:** `patches/README.md` (`runtime-fixes` + `codegen-fix` + `runtime-perf`; instrumentação temporária removida).
 
 ## Clean-room

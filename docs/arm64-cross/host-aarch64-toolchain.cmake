@@ -1,0 +1,25 @@
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(CMAKE_SYSROOT "G:/tools/arm64-sysroot")
+
+set(CMAKE_C_COMPILER "G:/tools/llvm/clang+llvm-23.1.5-x86_64-pc-windows-msvc/bin/clang.exe")
+set(CMAKE_CXX_COMPILER "G:/tools/llvm/clang+llvm-23.1.5-x86_64-pc-windows-msvc/bin/clang++.exe")
+set(CMAKE_ASM_COMPILER "G:/tools/llvm/clang+llvm-23.1.5-x86_64-pc-windows-msvc/bin/clang.exe")
+set(CMAKE_C_COMPILER_TARGET aarch64-linux-gnu)
+set(CMAKE_CXX_COMPILER_TARGET aarch64-linux-gnu)
+set(CMAKE_ASM_COMPILER_TARGET aarch64-linux-gnu)
+
+set(_aarch_flags "--target=aarch64-linux-gnu --sysroot=G:/tools/arm64-sysroot --gcc-install-dir=G:/tools/arm64-sysroot/usr/lib/gcc/aarch64-linux-gnu/13")
+set(CMAKE_C_FLAGS_INIT "${_aarch_flags}")
+set(CMAKE_CXX_FLAGS_INIT "${_aarch_flags}")
+
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-fuse-ld=lld")
+set(CMAKE_SHARED_LINKER_FLAGS_INIT "-fuse-ld=lld")
+set(CMAKE_MODULE_LINKER_FLAGS_INIT "-fuse-ld=lld")
+
+set(CMAKE_FIND_ROOT_PATH "G:/tools/arm64-sysroot" "G:/tools/rexglue-sdk-arm64-cross-out/install")
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+set(CMAKE_PREFIX_PATH "G:/tools/rexglue-sdk-arm64-cross-out/install")

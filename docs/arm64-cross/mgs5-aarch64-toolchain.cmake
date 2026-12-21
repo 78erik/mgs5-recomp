@@ -1,0 +1,5 @@
+include(/tool/aarch64-toolchain.cmake)
+list(APPEND CMAKE_FIND_ROOT_PATH /work/install)
+set(CMAKE_PREFIX_PATH /work/install)
+set(CMAKE_C_FLAGS_INIT "--gcc-install-dir=/sysroot/usr/lib/gcc/aarch64-linux-gnu/13")
+set(CMAKE_CXX_FLAGS_INIT "--gcc-install-dir=/sysroot/usr/lib/gcc/aarch64-linux-gnu/13")
