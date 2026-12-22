@@ -17,6 +17,10 @@ drivers = "sdl3,xinput"
 # Optional shader/pipeline cache directory (relative to current directory):
 # cache_root = "cache"
 
+[gpu]
+# API host alternativa para a GPU emulada Xenos. Para voltar ao D3D12: driver = "d3d12".
+driver = "vulkan"
+
 [gpu.xenos]
 # Draws sem clip costumam ter scissor/altura gigantes; rodar o VS no CPU estima o max_y
 # real e encolhe a altura usada do render target/EDRAM. Evita clears/resolves enormes:

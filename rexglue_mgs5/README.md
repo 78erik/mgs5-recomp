@@ -2,7 +2,7 @@
 
 Projeto de bring-up da Fase 2 usando o **ReXGlue SDK v0.11.0** (XenonRecomp/ReXGlue) para
 recompilar e executar *Metal Gear Solid V: The Phantom Pain* (Xbox 360, TU11) nativamente
-no host x86-64, com renderer Xenos -> D3D12.
+no host x86-64, com GPU Xenos emulada e Vulkan como backend padrão (D3D12 também disponível).
 
 > **Clean-room:** nenhum arquivo proprietário do jogo (XEX, assets, conteúdo instalado,
 > capturas) é versionado aqui. `game/`, `generated/`, `out/`, `user/`, `cache/` e `capturas/`
@@ -90,14 +90,15 @@ O launcher:
 Alternativamente, para executar manualmente, use o diretório atual na raiz do projeto e
 copie `resources/mgs5.toml` e `resources/gamecontrollerdb.txt` ao lado do executável.
 
-O `resources/mgs5.toml` habilita `cache_root = "cache"` (shaders/pipelines D3D12 em
-`cache/shaders/shareable/`). O cache carrega dezenas de shaders/pipelines em poucos ms num run
-quente, mas não aumenta o FPS sustentado (limitado pelas threads guest/GPU).
+O backend host é selecionado por `[gpu] driver` em `resources/mgs5.toml`: `vulkan` ou `d3d12`.
+O D3D12 também pode ser selecionado na linha de comando com `--gpu.driver=d3d12`. O cache
+`cache_root = "cache"` guarda shaders/pipelines por backend em `cache/shaders/shareable/`; aquece
+o arranque, mas não aumenta o FPS sustentado.
 
 O mesmo `resources/mgs5.toml` ativa por padrão `[gpu.xenos] execute_unclipped_draw_vs_on_cpu = true`:
 em draws sem clip com scissor/altura gigantes, o VS roda no CPU para estimar o `max_y` real e
-encolher a altura usada do render target/EDRAM (menos clears/resolves D3D12). Medido com PresentMon
-(1280×720, vsync off, i3-10100F + RX550, Release): boot/loading **23,6–23,7 → 37,0–37,2 fps** e
+encolher a altura usada do render target/EDRAM (menos clears/resolves). Medido com PresentMon
+no backend D3D12 (1280×720, vsync off, i3-10100F + RX550, Release): boot/loading **23,6–23,7 → 37,0–37,2 fps** e
 prólogo jogável **19,05 → 27,30 fps** (+43%; CPU 592% → 541%). Sem a opção (para comparar/validar):
 `--gpu.xenos.execute_unclipped_draw_vs_on_cpu=false` (a CLI tem precedência sobre o arquivo).
 
