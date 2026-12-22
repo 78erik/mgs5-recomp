@@ -60,6 +60,19 @@ Ganhos já aplicados e mantidos:
    Bloqueios atuais: Android NDK Clang 19 (<20) + falta `rex/main_android.h`; Switch sem
    backend libnx/deko3d no SDK v0.11; Windows ARM64 sem CRT MSVC. Ver `docs/ARM64_BRINGUP.md`.
 
+## Análise do caminho de extent estimation (2026-12-22)
+
+- A estimativa de extensão (`DrawExtentEstimator::EstimateMaxY`) vive em
+  `src/gpu/xenos/pipeline/render_target/cache.cpp` (cache **compartilhado** entre D3D12 e
+  Vulkan), portanto `execute_unclipped_draw_vs_on_cpu` **já vale para os dois backends** — o
+  +5% do Vulkan foi medido com a estimativa ativa.
+- `EstimateMaxY` só executa o VS na CPU para draws **sem clip** (`clip_disable`) e com scissor
+  gigante; draws **com clip** são clampados ao `viewport_bottom` (≈720) e o resolve final do
+  present é legitimamente 1280×720. Os resolves de altura cheia restantes (Y≈90 grupos) são
+  majoritariamente esses clamps legítimos — **a fruta baixa do extent já foi colhida**.
+- Conclusão: o ganho restante exige mudança estrutural (resolução interna <1× ou resolve
+  parcial/dirty), não mais cvars.
+
 ## Próximo passo concreto
 
 1. Medir prólogo no Vulkan (item A.1).
