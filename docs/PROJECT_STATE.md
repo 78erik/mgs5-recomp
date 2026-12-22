@@ -2,8 +2,9 @@
 
 ## Caminho atual (Fase 2 — ReXGlue)
 
-- **Runtime principal:** projeto `rexglue_mgs5/` (ReXGlue SDK v0.11.0 + renderer Xenos → D3D12)
-  em `G:\pro\recomp\rexglue_mgs5`; fontes/CMake/manifesto/resources/launcher versionados no repo.
+- **Runtime principal:** projeto `rexglue_mgs5/` (ReXGlue SDK v0.11.0 + GPU Xenos emulada,
+  backend padrão **Vulkan** com D3D12 selecionável por `--gpu.driver=d3d12`) em
+  `G:\pro\recomp\rexglue_mgs5`; fontes/CMake/manifesto/resources/launcher versionados no repo.
 - **Fluxo verificado no Release (2026-12-21):** boot → diálogos → abertura/créditos → título
   (`PRESS START BUTTON`) → perfil (nome via `XamShowKeyboardUI` + aniversário) → cutscene in-engine
   → **CUSTOMIZE > AVATAR** (`OK` + `Use this avatar? → Yes`) → loading → **Prologue: Awakening**
@@ -23,7 +24,13 @@
   percorre candidatos anteriores; patch `patches/rexglue-mgs5-codegen-fix.patch` + teste de regressão);
   `rexglue codegen` regenerou 1176 arquivos sem alterações de conteúdo e sem avisos de branch não resolvido.
 - **Port ARM64/Switch:** cross-compile nativo x86-64 → `linux-arm64` validado: SDK completo (961/961 alvos em 531 s; 16 `librex*.so` + `rexglue` ELF64 AArch64 em `G:\tools\rexglue-sdk-arm64-cross-out`) e `mgs5` Linux ARM64 (592 passos em ~34 min no host Windows com Clang 23 cross/`ld.lld`; PIE 134.947.384 B; runtime 16 `librex*.so` + `libSDL3.so.0` em `G:\tools\rexglue-mgs5-arm64-out\linux-arm64`); scripts reproduzíveis em `docs/arm64-cross/` (ver `docs/ARM64_BRINGUP.md`). Smoke `qemu-user`: `rexglue --help` ok e `mgs5` carrega os 12 módulos AArch64/SDL dummy até `rexui` sem display. Ainda não há host/VM ARM64 com Vulkan para executar/medir FPS. Bloqueios restantes: Android NDK 27/28 usa Clang 19 (<20) e falta `rex/main_android.h` + camada Android; Switch sem backend libnx/deko3d no SDK v0.11 e devkitA64 GCC16.1 sem deko3d; Windows ARM64 sem CRT MSVC; escala interna <1× é alteração estrutural do renderer.
-- **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), resolução interna <1× e orçamento de CPU/GPU do Switch.
+- **Backend Vulkan adotado e medido (2026-12-22):** `resources/mgs5.toml` passa a usar
+  `[gpu] driver = "vulkan"` (D3D12 preservado via `--gpu.driver=d3d12`). Medição de FPS por logger
+  temporário no handler de swap do command processor (removido após a medição): boot/loading
+  1280×720/vsync off, Release, i3-10100F + RX550 — **Vulkan ~40,0 fps vs D3D12 ~38,0 fps (+5%)**.
+  O ganho é reproduzível no estado estacionário (39,8–40,0 vs 37,8–38,1). A troca mantém o caminho
+  do host alinhado ao backend Vulkan do alvo ARM64.
+- **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), resolução interna <1× e orçamento de CPU/GPU do Switch. Ver `docs/PHASE3_PLAN.md`.
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
 referência/fallback; o estado histórico dele segue abaixo._

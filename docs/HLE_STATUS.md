@@ -7,7 +7,8 @@
 
 ## ReXGlue runtime — caminho principal (Fase 2C/2D/2E)
 
-- **Projeto:** `rexglue_mgs5/` (ReXGlue SDK v0.11.0; runtime/HLE do SDK + renderer Xenos D3D12).
+- **Projeto:** `rexglue_mgs5/` (ReXGlue SDK v0.11.0; runtime/HLE do SDK + GPU Xenos emulada,
+  backend padrão Vulkan, D3D12 selecionável).
 - **Validado no Release:** boot → avisos → título (`PRESS START BUTTON`) → perfil
   (`XamShowKeyboardUI`/aniversário) → cutscene → customização de avatar (`Use this avatar? → Yes`)
   → loading → **Prologue: Awakening** (hospital/cutscene/visão em primeira pessoa no quarto), sem

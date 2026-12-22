@@ -1,0 +1,68 @@
+# Plano da Fase 3 — Otimização de host e port ARM64/Switch
+
+**Escopo:** a Fase 2 entregou o jogo renderizado e jogável via ReXGlue (boot → título →
+prólogo). Esta fase ataca o desempenho sustentado no host x86-64 e prepara o port para
+ARM64 (Android, depois Switch), sempre com a disciplina de *medir → alterar → medir → manter
+apenas ganhos reproduzíveis*.
+
+## Status
+
+- **Fase 2 concluída** (boot → título → `PRESS START` → perfil → avatar → **Prologue: Awakening**
+  jogável; save persistente; input USB/XInput real).
+- **Fase 3 em andamento.** Gargalo identificado: **GPU** (não CPU), trabalho quase fixo por
+  frame (draws/EDRAM/resolves), não proporcional a pixels.
+
+## Baseline medido (host i3-10100F + RX550, 1280×720, vsync off, Release)
+
+| Cena | D3D12 | Vulkan | Fonte |
+|---|---|---|---|
+| boot/loading | 38,0 fps | **40,0 fps (+5%)** | logger temporário de swap (2026-12-22) |
+| prólogo jogável | 27,3 fps | a medir | PresentMon (ADR 0001) |
+
+Ganhos já aplicados e mantidos:
+- `gpu.xenos.execute_unclipped_draw_vs_on_cpu = true` (boot +56%, prólogo +43%).
+- Throttle de `KernelThread::WriteKernelTime` a 1 ms (`rexglue-mgs5-runtime-perf.patch`, CPU, sem FPS).
+- Backend padrão **Vulkan** (+5% no boot, alinhado ao alvo ARM64).
+
+## Backlog priorizado
+
+### A. Medições decisivas (baratas, antes de qualquer código novo)
+1. **Medir prólogo jogável no Vulkan** (só há número D3D12 de 27,3 fps) — confirmar se o +5%
+   do boot se mantém no gameplay.
+2. **Analisar a captura RenderDoc já obtida** (`mgs5_gpu_capture_sparse_frame309.rdc`, 36,8 MB,
+   markers D3D12) e somar `GPU Duration` por passe para achar o draw/dispatch/resolve mais caro.
+   É o "medir antes" exigido antes de atacar o renderer.
+
+### B. Renderer/GPU (onde está o teto)
+3. **Redução de resolves/clears de EDRAM** — o trabalho "quase fixo por frame". Candidatos:
+   resolve parcial (só região usada/dirty em vez de EDRAM inteiro); auditoria de
+   `direct_host_resolve` e `pre_mask_resolve_l2_block`; estender `DrawExtentEstimator` para
+   clamp de scissor/MRT (`mrt_edram_used_range_clamp_to_min`).
+4. **Resolução interna <1×** — alavanca estrutural já identificada como o maior ganho para
+   GPU-bound; mudança estrutural (escala de EDRAM/RT/resolves). Inevitável para o Switch.
+5. **Occlusion queries reais** — hoje `query_occlusion_fake_sample_count=1000` retorna valor
+   fake; se o jogo culla por oclusão, queries reais podem cortar draws.
+6. **Tornar seguros os cvars de +2–4%** rejeitados por risco de coerência
+   (`readback_memexport=false` +3,6%; `clear_memory_page_state=false` +2,2%) via dirty-tracking
+   seletivo em vez de desligar globalmente.
+
+### C. CPU (pouco ganho restante no host)
+7. 5 threads guest saturadas; `WriteKernelTime` já throttleado; `MaybeYield` sem ganho.
+   Prioridade baixa no x86-64.
+
+### D. Port ARM64 (objetivo final)
+8. Otimizações devem ser portáveis (conceitos Vulkan/EDRAM, não D3D12-específicas).
+   Bloqueios atuais: Android NDK Clang 19 (<20) + falta `rex/main_android.h`; Switch sem
+   backend libnx/deko3d no SDK v0.11; Windows ARM64 sem CRT MSVC. Ver `docs/ARM64_BRINGUP.md`.
+
+## Próximo passo concreto
+
+1. Medir prólogo no Vulkan (item A.1).
+2. Extrair os timings GPU da captura RenderDoc (item A.2).
+3. Atacar um único alvo GPU com evidência; manter só se houver ganho reproduzível sem regressão.
+
+## Critérios de saída (provisórios)
+
+- Cada otimização mantida tem número de FPS/GPU antes × depois e cena reproduzível.
+- Backend Vulkan validado no prólogo (não só boot) sem regressão visual.
+- Backlog acima revisto com os resultados das medições A.1/A.2.
