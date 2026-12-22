@@ -5,6 +5,15 @@ prólogo). Esta fase ataca o desempenho sustentado no host x86-64 e prepara o po
 ARM64 (Android, depois Switch), sempre com a disciplina de *medir → alterar → medir → manter
 apenas ganhos reproduzíveis*.
 
+## Sequência de trabalho (definida pelo usuário)
+
+1. **resolve** — reduzir o custo de resolve/clear/dump de EDRAM.
+2. **queries** — occlusion queries reais.
+3. **resolução** — resolução interna <1×.
+4. **testes** — suíte de testes.
+5. **port android** — backend/toolchain Android.
+6. **port switch** — backend libnx/deko3d.
+
 ## Status
 
 - **Fase 2 concluída** (boot → título → `PRESS START` → perfil → avatar → **Prologue: Awakening**
