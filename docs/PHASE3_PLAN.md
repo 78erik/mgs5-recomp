@@ -29,12 +29,17 @@ Ganhos já aplicados e mantidos:
 ### A. Medições decisivas (baratas, antes de qualquer código novo)
 1. **Medir prólogo jogável no Vulkan** (só há número D3D12 de 27,3 fps) — confirmar se o +5%
    do boot se mantém no gameplay.
-2. **Analisar a captura RenderDoc já obtida** (`mgs5_gpu_capture_sparse_frame309.rdc`, 36,8 MB,
-   markers D3D12) e somar `GPU Duration` por passe para achar o draw/dispatch/resolve mais caro.
-   É o "medir antes" exigido antes de atacar o renderer.
+2. **~~Analisar a captura RenderDoc~~** — o pacote portátil do RenderDoc não traz `renderdoc.pyd`
+   nem executa scripts via `qrenderdoc --python`; a análise por GPU counters está bloqueada. Em
+   vez disso, a análise estrutural do XML convertido revelou a composição do frame (ver B.3).
 
 ### B. Renderer/GPU (onde está o teto)
-3. **Redução de resolves/clears de EDRAM** — o trabalho "quase fixo por frame". Candidatos:
+3. **Redução de resolves/clears de EDRAM** — o trabalho "quase fixo por frame". Medição estrutural
+   da captura D3D12 (frame 309, XML convertido): ~750 draws + **168 Dispatches** (resolve de
+   tiles EDRAM; grupos com Y=45/23/12/90/64/128 ≈ alturas de EDRAM) + **49 CopyTextureRegion**
+   (492×360, 984×720, 246×180, 123×90, 1280×720 — resolve em várias resoluções) + **339
+   ResourceBarrier** (~678 transições). Sem `ResolveSubresource`: o backend resolve EDRAM via
+   compute/copy, e esse custo escala com a extensão do EDRAM — é ele que satura a GPU. Candidatos:
    resolve parcial (só região usada/dirty em vez de EDRAM inteiro); auditoria de
    `direct_host_resolve` e `pre_mask_resolve_l2_block`; estender `DrawExtentEstimator` para
    clamp de scissor/MRT (`mrt_edram_used_range_clamp_to_min`).
