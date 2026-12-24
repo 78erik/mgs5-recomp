@@ -58,7 +58,14 @@
   fundo (candidatos: transfers MSAA↔1x; há 7–8 transfers 4x↔1x pitch 13 por frame). Por isso o
   padrão permanece nativo no PC; útil para o Switch (alvo ~480p) quando o artefato 3D for
   resolvido.
-- **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), resolução interna <1× (design em `PHASE3_PLAN.md`) e orçamento de CPU/GPU do Switch. Ver `docs/PHASE3_PLAN.md`.
+- **Fase 3 — item 1 "resolve" continuação (2026-12-24):** o shader de transferência ainda fazia
+  divisão inteira em runtime por fragmento (`source_tile_index / source_pitch_tiles` e o mesmo
+  no `host_depth_source`); trocado por recíproco exato `ceil(2^20 / pitch)` via push constants
+  (`patches/rexglue-mgs5-vulkan-transfer-pitch-magic.patch`, aplicar após dump-source-tiles e
+  resolution-downscale). Medido: boot **44,6 vs 41,4 fps (+7,7%)**, prólogo **~29,4 vs 28,1 fps
+  (+4,5%)** com 3D/HUD corretos, screenshot de boot sem diferenças >30. Resultado negativo
+  revertido: limitar `renderArea` de render passes (load/store 3–7× menor) não mudou FPS.
+- **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), artefato 3D do `resolution_downscale=2` (experimental, padrão nativo) e orçamento de CPU/GPU do Switch; próximas alavancas GPU em `PHASE3_PLAN.md`. Ver `docs/PHASE3_PLAN.md`.
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
 referência/fallback; o estado histórico dele segue abaixo._

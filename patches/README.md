@@ -113,6 +113,34 @@ Status/medições (boot/loading 1280×720, vsync off, Release, i3-10100F + RX550
   transfers MSAA↔1x e/ou MSAA/formatos 64bpp). Por isso o padrão é **1 (nativo no PC)**; útil no
   futuro para o Switch (alvo ~480p). Ativar só em teste: `--gpu.resolution_downscale=2`.
 
+## `rexglue-mgs5-vulkan-transfer-pitch-magic.patch` (manter)
+
+Otimização de GPU medida (Vulkan, Release, RX550): o shader de transferência (cópias/resolves de
+ownership entre render targets) fazia `OpUDiv`/`OpUMod` em runtime por fragmento para converter o
+índice de tile EDRAM em `(x, y)` usando o pitch da origem (`source_pitch_tiles`), e o mesmo no
+caminho de `host_depth_source`. O host agora calcula o recíproco exato
+`ceil(2^20 / pitch)` (índice de 11 bits, pitch 1–256; produto em 32 bits sem overflow/erro) e
+passa por push constants `source_pitch_magic` / `host_depth_source_pitch_magic`; o shader usa
+`q = (index * magic) >> 20` e `r = index - q * pitch`.
+
+Aplicar **depois** dos patches `rexglue-mgs5-vulkan-dump-source-tiles.patch` e
+`rexglue-mgs5-vulkan-resolution-downscale.patch` (os três alteram
+`src/gpu/xenos/vulkan/render_target_cache.{cpp,h}`):
+
+```powershell
+git -C G:\tools\rexglue-sdk apply G:\pro\recomp\patches\rexglue-mgs5-vulkan-dump-source-tiles.patch
+git -C G:\tools\rexglue-sdk apply G:\pro\recomp\patches\rexglue-mgs5-vulkan-resolution-downscale.patch
+git -C G:\tools\rexglue-sdk apply G:\pro\recomp\patches\rexglue-mgs5-vulkan-transfer-pitch-magic.patch
+```
+
+Medições:
+- boot/loading: **44,6 fps vs 41,4 fps baseline (+7,7%)**;
+- prólogo jogável: **~29,4 fps vs 28,1 fps baseline (+4,5%)**, cena 3D/HUD corretos;
+- screenshot de boot: 0 pixels diferem >30 do baseline (diferença máxima 5, ruído de captura).
+- Resultado negativo registrado em `docs/PHASE3_PLAN.md`: limitar `renderArea` de render passes
+  ao scissor/altura estimada/bbox de transfers (load/store 3–7× menor) não alterou FPS e foi
+  revertido.
+
 ## Instrumentação temporária (removida na limpeza da Fase 2)
 
 Durante 2C–2E o SDK local teve instrumentação temporária para diagnóstico/automação:

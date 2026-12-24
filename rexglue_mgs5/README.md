@@ -120,8 +120,9 @@ durante a validação final de gameplay e removido em seguida). O SDK local cont
 
 - Ver `../docs/PROJECT_STATE.md`, `../docs/PHASE2_PLAN.md`, `../docs/CRASH_TRIAGE.md` e
   `../docs/adr/0001-renderer-integration.md`.
-- Desempenho (i3-10100F + RX550): com a config padrão (vscpu), ~37 fps no boot/loading e ~27 fps
-  no prólogo a 1280×720 (GPU ~98–100% no boot); sem `execute_unclipped_draw_vs_on_cpu`, ~23,7/19 fps.
+- Desempenho (i3-10100F + RX550): com a config padrão (vscpu) + patches Vulkan, **~44,6 fps no
+  boot/loading** e **~29,4 fps no prólogo** a 1280×720 (baseline Vulkan anterior 41,4 / 28,1;
+  D3D12 ~37/27,3). Sem `execute_unclipped_draw_vs_on_cpu`, ~23,7/19 fps.
   Com afinidade em **3 núcleos** (simulando o orçamento de CPU do Switch), o baseline cai para
   ~14–16 fps; flags de codegen (`*_as_local`) quebraram o boot e foram revertidas; `-march=native`
   não é usado (alvo final ARM64).

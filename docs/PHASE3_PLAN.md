@@ -8,7 +8,8 @@ apenas ganhos reproduzíveis*.
 ## Sequência de trabalho (definida pelo usuário)
 
 1. **resolve** — reduzir o custo de resolve/clear/dump de EDRAM. *(feito: dump division +3,5%;
-   ver "Item 1 — resolve")*
+   recíproco de pitch no transfer shader +7,7% boot / +4,5% prólogo; ver "Item 1 — resolve" e
+   "Item 1 (continuação)")*
 2. **queries** — occlusion queries reais. *(verificado: o jogo não usa no trajeto validado; ver
    "Item 2 — queries")*
 3. **resolução** — resolução interna <1×. *(implementado como opção experimental
@@ -174,12 +175,45 @@ Medições com `--gpu.resolution_downscale=2` (Vulkan, Release, RX550):
   MSAA/64bpp). Por isso o padrão é 1 (nativo) e o recurso fica experimental/opt-in; útil para o
   Switch (~480p) quando o artefato 3D for resolvido.
 
+## Item 1 (continuação) — divisões em runtime no shader de transferência (2026-12-24)
+
+**Achado:** depois do dump, o shader de transferência (cópias de ownership/resolve entre RTs no
+render pass de transferência) ainda fazia divisões inteiras em runtime por fragmento para
+converter o índice de tile EDRAM em `(x, y)` usando o pitch: `source_tile_index /
+source_pitch_tiles` (e `%`), e o mesmo para `host_depth_source_pitch_tiles` nos modos com host
+depth source. Ablação (substituir a divisão por um valor constante, imagem errada) subiu o
+boot/loading de 41,4 para **45,8 fps (+10,6%)** — teto do custo dessas divisões.
+
+**Implementação (`patches/rexglue-mgs5-vulkan-transfer-pitch-magic.patch`, aplicar depois de
+dump-source-tiles e resolution-downscale):** o host calcula o recíproco exato
+`ceil(2^20 / pitch)` para pitch 1–256 e passa por push constants
+(`source_pitch_magic`, `host_depth_source_pitch_magic`); o shader calcula
+`q = (index * magic) >> 20` e `r = index - q * pitch`. Verificado exaustivamente em Python para
+todo pitch 1..256 e índice 0..2047 (produto máximo 2,146,435,072 < 2^31; sem overflow nem
+arredondamento). Layouts de push constants das pipelines de transferência incluem os novos
+dwords; sem mudança visual.
+
+**Medições (Vulkan Release, RX550, 1280×720, vsync off):**
+- boot/loading: **44,6 fps vs 41,4 (+7,7%)** (44,1 só com source pitch; +0,5 com host depth);
+- prólogo jogável (harness temporário reaplicado e removido): **~29,4 fps vs 28,1 (+4,5%)**,
+  cena 3D/HUD corretos em capturas;
+- screenshot do boot: 0 pixels diferem >30 do baseline (max diff 5, ruído de captura).
+
+**Resultado negativo (revertido):** limitar o `renderArea` dos render passes ao scissor/altura
+estimada (`height_used`) e, no render pass de transferência, ao bounding box dos retângulos
+desenhados/clears reduziu a área de load/store em 3–7×, mas **não mudou o FPS no RADV/RX550**
+(41,4 → 41,4). Load/store de render pass não é o gargalo nesse driver; código removido.
+Também testado e revertido: eliminar as divisões constantes do shader de dump via dispatch 3D
+(índice do tile/workgroup) — 44,0 → 44,0 fps (compilador já reduz divisão por constante).
+
 ## Próximo passo concreto
 
 1. **Otimizações GPU (próximas alavancas):**
    - *Direct resolve* de verdade (ler o RT host direto para o destino, eliminando o dump;
-     teto medido +15,8% no boot) — trabalho de shader;
-   - investigar/otimizar o **resolve copy** (7,5% do frame) e o **host depth store** (2,1%);
+     teto medido +15,8% no boot) — maior custo restante, trabalho de shader;
+   - **resolve copy compute** (shaders pré-compilados `resolve_fast_*`/`resolve_full_*`; ablação
+     antiga +7,5% incluía o custo das divisões agora removidas no shader de transferência) e
+     **host depth store** (SPIR-V pré-compilado com divisão em runtime; ablação +2,1%);
    - investigar o artefato 3D do downscale (transfers MSAA↔1x foram vistos 7–8×/frame no
      gameplay: `mode=1` 4x↔1x pitch 13) para habilitar `downscale=2` como opção estável (Switch).
 2. **Itens 4–6 da sequência:** testes, port Android, port Switch.

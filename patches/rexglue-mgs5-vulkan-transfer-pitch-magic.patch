@@ -1,0 +1,262 @@
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index d430b539..8257e8f8 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -103,35 +103,47 @@ const VulkanRenderTargetCache::TransferPipelineLayoutInfo
+     VulkanRenderTargetCache::kTransferPipelineLayoutInfos[static_cast<size_t>(
+         TransferPipelineLayoutIndex::kCount)] = {
+         // kColor
+-        {kTransferUsedDescriptorSetColorTextureBit, kTransferUsedPushConstantDwordAddressBit},
++        {kTransferUsedDescriptorSetColorTextureBit, kTransferUsedPushConstantDwordAddressBit |
++             kTransferUsedPushConstantDwordSourcePitchMagicBit},
+         // kDepth
+         {kTransferUsedDescriptorSetDepthStencilTexturesBit,
+-         kTransferUsedPushConstantDwordAddressBit},
++         kTransferUsedPushConstantDwordAddressBit |
++             kTransferUsedPushConstantDwordSourcePitchMagicBit},
+         // kColorToStencilBit
+         {kTransferUsedDescriptorSetColorTextureBit,
+-         kTransferUsedPushConstantDwordAddressBit | kTransferUsedPushConstantDwordStencilMaskBit},
++         kTransferUsedPushConstantDwordAddressBit | kTransferUsedPushConstantDwordStencilMaskBit |
++             kTransferUsedPushConstantDwordSourcePitchMagicBit},
+         // kDepthToStencilBit
+         {kTransferUsedDescriptorSetDepthStencilTexturesBit,
+-         kTransferUsedPushConstantDwordAddressBit | kTransferUsedPushConstantDwordStencilMaskBit},
++         kTransferUsedPushConstantDwordAddressBit | kTransferUsedPushConstantDwordStencilMaskBit |
++             kTransferUsedPushConstantDwordSourcePitchMagicBit},
+         // kColorAndHostDepthTexture
+         {kTransferUsedDescriptorSetHostDepthStencilTexturesBit |
+              kTransferUsedDescriptorSetColorTextureBit,
+          kTransferUsedPushConstantDwordHostDepthAddressBit |
+-             kTransferUsedPushConstantDwordAddressBit},
++             kTransferUsedPushConstantDwordHostDepthSourcePitchMagicBit |
++             kTransferUsedPushConstantDwordAddressBit |
++             kTransferUsedPushConstantDwordSourcePitchMagicBit},
+         // kColorAndHostDepthBuffer
+         {kTransferUsedDescriptorSetHostDepthBufferBit | kTransferUsedDescriptorSetColorTextureBit,
+          kTransferUsedPushConstantDwordHostDepthAddressBit |
+-             kTransferUsedPushConstantDwordAddressBit},
++             kTransferUsedPushConstantDwordHostDepthSourcePitchMagicBit |
++             kTransferUsedPushConstantDwordAddressBit |
++             kTransferUsedPushConstantDwordSourcePitchMagicBit},
+         // kDepthAndHostDepthTexture
+         {kTransferUsedDescriptorSetHostDepthStencilTexturesBit |
+              kTransferUsedDescriptorSetDepthStencilTexturesBit,
+          kTransferUsedPushConstantDwordHostDepthAddressBit |
+-             kTransferUsedPushConstantDwordAddressBit},
++             kTransferUsedPushConstantDwordHostDepthSourcePitchMagicBit |
++             kTransferUsedPushConstantDwordAddressBit |
++             kTransferUsedPushConstantDwordSourcePitchMagicBit},
+         // kDepthAndHostDepthBuffer
+         {kTransferUsedDescriptorSetHostDepthBufferBit |
+              kTransferUsedDescriptorSetDepthStencilTexturesBit,
+          kTransferUsedPushConstantDwordHostDepthAddressBit |
+-             kTransferUsedPushConstantDwordAddressBit},
++             kTransferUsedPushConstantDwordHostDepthSourcePitchMagicBit |
++             kTransferUsedPushConstantDwordAddressBit |
++             kTransferUsedPushConstantDwordSourcePitchMagicBit},
+ };
+ 
+ const VulkanRenderTargetCache::TransferModeInfo
+@@ -2553,6 +2565,19 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+     push_constants_member_stencil_mask = static_cast<u32>(id_vector_temp.size());
+     id_vector_temp.push_back(type_uint);
+   }
++  u32 push_constants_member_source_pitch_magic = UINT32_MAX;
++  if (pipeline_layout_info.used_push_constant_dwords &
++      kTransferUsedPushConstantDwordSourcePitchMagicBit) {
++    push_constants_member_source_pitch_magic = static_cast<u32>(id_vector_temp.size());
++    id_vector_temp.push_back(type_uint);
++  }
++  u32 push_constants_member_host_depth_source_pitch_magic = UINT32_MAX;
++  if (pipeline_layout_info.used_push_constant_dwords &
++      kTransferUsedPushConstantDwordHostDepthSourcePitchMagicBit) {
++    push_constants_member_host_depth_source_pitch_magic =
++        static_cast<u32>(id_vector_temp.size());
++    id_vector_temp.push_back(type_uint);
++  }
+   spv::Id push_constants = spv::NoResult;
+   if (!id_vector_temp.empty()) {
+     spv::Id type_push_constants = builder.makeStructType(id_vector_temp, "XeTransferPushConstants");
+@@ -2589,6 +2614,32 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+                            rex::BitCount(pipeline_layout_info.used_push_constant_dwords &
+                                          (kTransferUsedPushConstantDwordStencilMaskBit - 1))));
+     }
++    if (pipeline_layout_info.used_push_constant_dwords &
++        kTransferUsedPushConstantDwordSourcePitchMagicBit) {
++      REX_ASSERT(push_constants_member_source_pitch_magic != UINT32_MAX);
++      builder.addMemberName(type_push_constants,
++                            static_cast<int>(push_constants_member_source_pitch_magic),
++                            "source_pitch_magic");
++      builder.addMemberDecoration(
++          type_push_constants, push_constants_member_source_pitch_magic, spv::DecorationOffset,
++          static_cast<int>(sizeof(u32) *
++                           rex::BitCount(pipeline_layout_info.used_push_constant_dwords &
++                                         (kTransferUsedPushConstantDwordSourcePitchMagicBit - 1))));
++    }
++    if (pipeline_layout_info.used_push_constant_dwords &
++        kTransferUsedPushConstantDwordHostDepthSourcePitchMagicBit) {
++      REX_ASSERT(push_constants_member_host_depth_source_pitch_magic != UINT32_MAX);
++      builder.addMemberName(type_push_constants,
++                            static_cast<int>(push_constants_member_host_depth_source_pitch_magic),
++                            "host_depth_source_pitch_magic");
++      builder.addMemberDecoration(
++          type_push_constants, push_constants_member_host_depth_source_pitch_magic,
++          spv::DecorationOffset,
++          static_cast<int>(sizeof(u32) *
++                           rex::BitCount(pipeline_layout_info.used_push_constant_dwords &
++                                         (kTransferUsedPushConstantDwordHostDepthSourcePitchMagicBit -
++                                          1))));
++    }
+     builder.addDecoration(type_push_constants, spv::DecorationBlock);
+     push_constants = builder.createVariable(spv::NoPrecision, spv::StorageClassPushConstant,
+                                             type_push_constants, "xe_transfer_push_constants");
+@@ -2901,10 +2952,22 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+       builder.createTriOp(spv::OpBitFieldUExtract, type_uint, address_constant,
+                           builder.makeUintConstant(xenos::kEDRAMPitchTilesBits),
+                           builder.makeUintConstant(xenos::kEDRAMPitchTilesBits));
+-  spv::Id source_tile_index_y =
+-      builder.createBinOp(spv::OpUDiv, type_uint, source_tile_index, source_pitch_tiles);
+-  spv::Id source_tile_index_x =
+-      builder.createBinOp(spv::OpUMod, type_uint, source_tile_index, source_pitch_tiles);
++  // Exact unsigned division of the 11-bit tile index by the 8-bit source pitch via a
++  // host-precomputed reciprocal: q = (index * ceil(2^20 / pitch)) >> 20 (no overshoot since
++  // index <= 2047 and pitch <= 256), then the remainder is index - q * pitch.
++  id_vector_temp.clear();
++  id_vector_temp.push_back(
++      builder.makeIntConstant(static_cast<i32>(push_constants_member_source_pitch_magic)));
++  spv::Id source_pitch_magic = builder.createLoad(
++      builder.createAccessChain(spv::StorageClassPushConstant, push_constants, id_vector_temp),
++      spv::NoPrecision);
++  spv::Id source_tile_index_y = builder.createBinOp(
++      spv::OpShiftRightLogical, type_uint,
++      builder.createBinOp(spv::OpIMul, type_uint, source_tile_index, source_pitch_magic),
++      builder.makeUintConstant(20));
++  spv::Id source_tile_index_x = builder.createBinOp(
++      spv::OpISub, type_uint, source_tile_index,
++      builder.createBinOp(spv::OpIMul, type_uint, source_tile_index_y, source_pitch_tiles));
+   spv::Id source_pixel_x_int = builder.createUnaryOp(
+       spv::OpBitcast, type_int,
+       builder.createBinOp(
+@@ -3817,12 +3880,22 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+                 builder.createTriOp(spv::OpBitFieldUExtract, type_uint, host_depth_address_constant,
+                                     builder.makeUintConstant(xenos::kEDRAMPitchTilesBits),
+                                     builder.makeUintConstant(xenos::kEDRAMPitchTilesBits));
+-            spv::Id host_depth_source_tile_index_y =
+-                builder.createBinOp(spv::OpUDiv, type_uint, host_depth_source_tile_index,
+-                                    host_depth_source_pitch_tiles);
+-            spv::Id host_depth_source_tile_index_x =
+-                builder.createBinOp(spv::OpUMod, type_uint, host_depth_source_tile_index,
+-                                    host_depth_source_pitch_tiles);
++            id_vector_temp.clear();
++            id_vector_temp.push_back(builder.makeIntConstant(
++                static_cast<i32>(push_constants_member_host_depth_source_pitch_magic)));
++            spv::Id host_depth_source_pitch_magic = builder.createLoad(
++                builder.createAccessChain(spv::StorageClassPushConstant, push_constants,
++                                          id_vector_temp),
++                spv::NoPrecision);
++            spv::Id host_depth_source_tile_index_y = builder.createBinOp(
++                spv::OpShiftRightLogical, type_uint,
++                builder.createBinOp(spv::OpIMul, type_uint, host_depth_source_tile_index,
++                                    host_depth_source_pitch_magic),
++                builder.makeUintConstant(20));
++            spv::Id host_depth_source_tile_index_x = builder.createBinOp(
++                spv::OpISub, type_uint, host_depth_source_tile_index,
++                builder.createBinOp(spv::OpIMul, type_uint, host_depth_source_tile_index_y,
++                                    host_depth_source_pitch_tiles));
+             spv::Id host_depth_source_pixel_x_int = builder.createUnaryOp(
+                 spv::OpBitcast, type_int,
+                 builder.createBinOp(
+@@ -4527,6 +4600,8 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
+   VkDescriptorSet last_descriptor_set_color_texture = VK_NULL_HANDLE;
+   TransferAddressConstant last_host_depth_address_constant;
+   TransferAddressConstant last_address_constant;
++  u32 last_source_pitch_magic = 0;
++  u32 last_host_depth_source_pitch_magic = 0;
+ 
+   for (u32 i = 0; i < render_target_count; ++i) {
+     RenderTarget* dest_rt = render_targets[i];
+@@ -4910,6 +4985,15 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
+             last_host_depth_address_constant = host_depth_address_constant;
+             transfer_push_constants_set &= ~kTransferUsedPushConstantDwordHostDepthAddressBit;
+           }
++          const u32 host_depth_source_pitch = host_depth_address_constant.source_pitch;
++          REX_ASSERT(host_depth_source_pitch != 0);
++          const u32 host_depth_source_pitch_magic =
++              ((UINT32_C(1) << 20) + host_depth_source_pitch - 1) / host_depth_source_pitch;
++          if (last_host_depth_source_pitch_magic != host_depth_source_pitch_magic) {
++            last_host_depth_source_pitch_magic = host_depth_source_pitch_magic;
++            transfer_push_constants_set &=
++                ~kTransferUsedPushConstantDwordHostDepthSourcePitchMagicBit;
++          }
+         }
+         if (transfer_pipeline_layout_info.used_push_constant_dwords &
+             kTransferUsedPushConstantDwordAddressBit) {
+@@ -4923,6 +5007,14 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
+             last_address_constant = address_constant;
+             transfer_push_constants_set &= ~kTransferUsedPushConstantDwordAddressBit;
+           }
++          const u32 address_source_pitch = address_constant.source_pitch;
++          REX_ASSERT(address_source_pitch != 0);
++          const u32 source_pitch_magic =
++              ((UINT32_C(1) << 20) + address_source_pitch - 1) / address_source_pitch;
++          if (last_source_pitch_magic != source_pitch_magic) {
++            last_source_pitch_magic = source_pitch_magic;
++            transfer_push_constants_set &= ~kTransferUsedPushConstantDwordSourcePitchMagicBit;
++          }
+         }
+ 
+         VkPipelineLayout transfer_pipeline_layout =
+@@ -4980,6 +5072,26 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
+               sizeof(u32), &last_address_constant);
+           transfer_push_constants_set |= kTransferUsedPushConstantDwordAddressBit;
+         }
++        if (transfer_push_constants_unset &
++            kTransferUsedPushConstantDwordSourcePitchMagicBit) {
++          command_buffer.CmdVkPushConstants(
++              transfer_pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
++              sizeof(u32) * rex::BitCount(transfer_pipeline_layout_info.used_push_constant_dwords &
++                                          (kTransferUsedPushConstantDwordSourcePitchMagicBit - 1)),
++              sizeof(u32), &last_source_pitch_magic);
++          transfer_push_constants_set |= kTransferUsedPushConstantDwordSourcePitchMagicBit;
++        }
++        if (transfer_push_constants_unset &
++            kTransferUsedPushConstantDwordHostDepthSourcePitchMagicBit) {
++          command_buffer.CmdVkPushConstants(
++              transfer_pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
++              sizeof(u32) *
++                  rex::BitCount(transfer_pipeline_layout_info.used_push_constant_dwords &
++                                (kTransferUsedPushConstantDwordHostDepthSourcePitchMagicBit - 1)),
++              sizeof(u32), &last_host_depth_source_pitch_magic);
++          transfer_push_constants_set |=
++              kTransferUsedPushConstantDwordHostDepthSourcePitchMagicBit;
++        }
+ 
+         for (u32 j = 0; j < transfer_sample_pipeline_count; ++j) {
+           if (j) {
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.h b/src/gpu/xenos/vulkan/render_target_cache.h
+index ace49524..e04b760a 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.h
++++ b/src/gpu/xenos/vulkan/render_target_cache.h
+@@ -429,6 +429,10 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+     kTransferUsedPushConstantDwordAddress,
+     /** Changed eight times per transfer. */
+     kTransferUsedPushConstantDwordStencilMask,
++    /** Reciprocal of the source pitch for division without runtime integer division. */
++    kTransferUsedPushConstantDwordSourcePitchMagic,
++    /** Reciprocal of the host depth source pitch for division without runtime integer division. */
++    kTransferUsedPushConstantDwordHostDepthSourcePitchMagic,
+ 
+     kTransferUsedPushConstantDwordCount,
+ 
+@@ -438,6 +442,10 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+                                                << kTransferUsedPushConstantDwordAddress,
+     kTransferUsedPushConstantDwordStencilMaskBit = static_cast<u32>(1)
+                                                    << kTransferUsedPushConstantDwordStencilMask,
++    kTransferUsedPushConstantDwordSourcePitchMagicBit =
++        static_cast<u32>(1) << kTransferUsedPushConstantDwordSourcePitchMagic,
++    kTransferUsedPushConstantDwordHostDepthSourcePitchMagicBit =
++        static_cast<u32>(1) << kTransferUsedPushConstantDwordHostDepthSourcePitchMagic,
+   };
+ 
+   enum class TransferPipelineLayoutIndex : u8 {
