@@ -80,8 +80,11 @@
   transfers/clears ~26% do frame (sem eles 60,3 fps), draws ~34%, dump ~10%, copy ~8%. Transfers
   cobrem ~23 milhões de px por frame (~25× a tela), com ~21 retângulos grandes (256 mil–1 milhão px)
   por frame respondendo por ~54% da área. Origem (2026-12-24): ping-pong do depth da base 0 entre
-  1x e 2x MSAA (~62% dos tiles), ~3,1 ms no depth e ~2,1 ms na cor. Pular o transfer de volta redundante
-  daria ~3% (não implementado). Decisão pendente: ver `docs/PHASE3_PLAN.md`, "Origem dos transfers grandes".
+  1x e 2x MSAA (~62% dos tiles), ~3,1 ms no depth e ~2,1 ms na cor.
+- **Fase 3 — pular transfer de volta revertido (2026-12-24):** checagem exata de ownership (dono anterior,
+  base/pitch/formato, sem escrita de depth ou stencil) pulou 0 de 30.000 transfers, porque o stencil
+  ligado invalida todo candidato. Teto inseguro (só `z_write`, 21% pulados) deu 44,5 → 44,6 fps, sem
+  ganho medível. Revertido. Ver `docs/PHASE3_PLAN.md`, "Origem dos transfers grandes".
 - **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), artefato 3D do `resolution_downscale=2` (experimental, padrão nativo) e orçamento de CPU/GPU do Switch; próximas alavancas GPU em `PHASE3_PLAN.md`. Ver `docs/PHASE3_PLAN.md`.
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como

@@ -221,6 +221,7 @@ consequência de quantos resolves o jogo faz, não de área desperdiçada.
 | Layout `VK_IMAGE_LAYOUT_GENERAL` para leitura de RT (7 pontos) | 34,2 | **−23%**: RADV perde a compressão DCC do RT; rejeitado |
 | Grupo do dump 8×8 / 16×16 / 16×8 / 8×16 | 44,6 / 44,6 / 44,5 / 44,5 | sem efeito; mantido 8×16 |
 | Pular barreira RAR entre dumps consecutivos do mesmo RT | 44,5 | sem efeito; revertido |
+| Pular transfer de volta redundante de depth (checagem exata, com stencil) | 44,5 | 0 de 30.000 pulados; revertido (ver "Origem dos transfers grandes") |
 | Memexport: contagem de leituras por segundo | — | 92–98% usam o caminho **síncrono** (o fast path quase nunca é elegível sob GPU-bound) |
 
 Conclusões:
@@ -330,8 +331,27 @@ Origem (4.000 eventos ≥ 256 tiles, de ~190 frames):
 
 Checagem de transfer de volta redundante (5.000 transfers de depth ≥ 256 tiles): só ~17–19% ocorrem
 sem nenhuma escrita de depth (proxy global: qualquer `z_write` desde que o RT intermediário assumiu a
-propriedade). Pular esses daria ~3% do frame no máximo. **Não implementado**: ganho pequeno e o proxy
-não é exato (exigiria rastrear escrita por intervalo de EDRAM, inclusive stencil e host depth).
+propriedade). Previsão proporcional: ~3% do frame.
+
+**Tentativa de pular o transfer de volta (2026-12-24, revertida):** implementada em `ChangeOwnership`
+com checagem exata: o dono anterior veio de transfer, mesma base, pitch e formato, só MSAA diferente,
+sem host depth, e nenhuma escrita de depth ou stencil desde que o intermediário assumiu a propriedade.
+
+| Variante | Transfers de volta pulados | Boot (fps) | Imagem do boot vs baseline |
+|---|---|---|---|
+| Exata (stencil contado como escrita) | 0 de 30.000 | 44,5 | máx. 6 |
+| Só `z_write` (**insegura**, medida só como teto) | 6.256 de 30.000 (21%) | 44,6 | máx. 6 |
+
+- Por que zero na exata: o RT é D24S8 e quase todo draw com stencil ligado tem operação diferente de
+  `KEEP`, então todo candidato é invalidado. Pular o transfer sem copiar o stencil perderia o stencil do
+  intermediário, então essa checagem é obrigatória.
+- Por que o ganho não aparece: mesmo no teto inseguro, pular 21% dos transfers de volta não mudou o FPS
+  medido (44,5 → 44,6, dentro do ruído de 0,1–0,2 fps). A previsão proporcional (~3%) não se confirmou.
+- Uma versão por intervalo de EDRAM (em vez do contador global) poderia aprovar mais candidatos, mas o
+  teto medido já não dá ganho, então não compensa a complexidade.
+
+Revertido com `git checkout` em `cache.cpp`, `cache.h` e `xenos_settings.h` do SDK (diff salvo fora do
+repo). Build restaurado e conferido: imagem do boot com diferença máxima 5 contra `ds_baseline.png`.
 
 Leitura: o custo vem da alternância de MSAA sobre o mesmo depth, que o jogo faz várias vezes por frame.
 Cada troca copia o depth inteiro (~585 tiles). Reduzir de forma exata exige mudar quando a conversão
@@ -339,14 +359,12 @@ acontece (lazy), o que é um projeto maior, ou tornar o shader de conversão MSA
 
 ## Próximo passo concreto
 
-1. **Decisão:** atacar o custo do ping-pong de MSAA no depth (~3,1 ms; lazy ou shader de conversão, projeto
-   maior) ou aceitar o ganho pequeno do pulo de transfer de volta (~3%, risco médio de correção).
+1. **Decisão pendente:** atacar o custo do ping-pong de MSAA no depth (~3,1 ms; lazy ou shader de
+   conversão, projeto maior) ou seguir para os itens 4–6.
 2. Divisores restantes dos SPIR-V pré-compilados (teto +4,3%, médio risco) continuam como alternativa.
-3. Itens 4–6 da sequência (testes, Android, Switch) seguem depois.
-2. Investigar o artefato 3D do downscale (transfers MSAA↔1x vistos 7–8×/frame no gameplay,
-   `mode=1` 4x↔1x pitch 13) para habilitar `downscale=2` como opção estável (Switch).
-3. **Itens 4–6 da sequência:** testes, port Android, port Switch.
-4. Manter só otimizações com ganho reproduzível sem regressão (padrão nativo preservado).
+3. Artefato 3D do `resolution_downscale=2`: adiado por decisão do usuário (ver `PROJECT_STATE.md`).
+4. **Itens 4–6 da sequência:** testes, port Android, port Switch.
+5. Manter só otimizações com ganho reproduzível sem regressão (padrão nativo preservado).
 
 ## Critérios de saída (provisórios)
 
