@@ -47,7 +47,14 @@
   o jogo não usa occlusion queries nesse trajeto; nada a otimizar aqui por ora. De passagem,
   medido o prólogo jogável no Vulkan: **28,1 fps** (D3D12 antigo 27,3). Se cenas futuras usarem
   queries, trocar o sync por query por readback assíncrono/em lote.
-- **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), resolução interna <1× e orçamento de CPU/GPU do Switch. Ver `docs/PHASE3_PLAN.md`.
+- **Fase 3 — item 3 "resolução" <1× (2026-12-24, análise):** sondagem temporária (revertida) com o
+  viewport de rasterização pela metade (área 1/4) subiu o boot de **41,4 → 53,2 fps (+28,5%)** —
+  ~49% do frame é custo proporcional a pixels rasterizados. Implementação é estrutural (escala
+  `gpu.resolution_scale_x/y` é inteira 1–8 em ~180 pontos; resolve copy shaders pré-compilados só
+  têm variantes >1; `host_depth_store` pré-compilado; gerador de transfer assume 80×scale). Design
+  de menor mudança (EDRAM/resolves em resolução de guest + RTs host e viewport ÷2 + upscale no
+  dump) documentado em `docs/PHASE3_PLAN.md`; pendente implementar.
+- **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), resolução interna <1× (design em `PHASE3_PLAN.md`) e orçamento de CPU/GPU do Switch. Ver `docs/PHASE3_PLAN.md`.
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
 referência/fallback; o estado histórico dele segue abaixo._

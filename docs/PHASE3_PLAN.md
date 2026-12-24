@@ -11,7 +11,8 @@ apenas ganhos reproduzíveis*.
    ver "Item 1 — resolve")*
 2. **queries** — occlusion queries reais. *(verificado: o jogo não usa no trajeto validado; ver
    "Item 2 — queries")*
-3. **resolução** — resolução interna <1×.
+3. **resolução** — resolução interna <1×. *(sondagem: área de raster ÷4 = +28,5% no boot; design e
+   bloqueios em "Item 3 — resolução"; implementação estrutural pendente)*
 4. **testes** — suíte de testes.
 5. **port android** — backend/toolchain Android.
 6. **port switch** — backend libnx/deko3d.
@@ -132,10 +133,44 @@ instrumentação temporária no cache de render targets (removida depois):
   prólogo). Se cenas futuras (mundo aberto) usarem queries, o gargalo provável é o sync por query
   no `EndGuestOcclusionQuery` — trocar por readback assíncrono/em lote antes de qualquer outra coisa.
 
+## Item 3 — resolução interna <1× (2026-12-24)
+
+**Sondagem de custo (exploratória, revertida):** encolher o viewport de rasterização pela metade
+em ambos os eixos (área 1/4, só em `UpdateDynamicState` do Vulkan; imagem errada, só para medir)
+subiu o boot/loading de **41,4 → 53,2 fps (+28,5%)**. Ou seja, ~49% do tempo de frame é custo
+proporcional a pixels rasterizados (fragment/raster) — há ganho grande em resolução interna.
+
+**Por que <1× é mudança estrutural (bloqueios mapeados):**
+- `gpu.resolution_scale_x/y` é inteiro 1–8 em todo o renderer (~180 referências em 25 arquivos:
+  caches de RT/textura, command processor, tradutores SPIR-V/DXBC). Escala >1 multiplica RTs
+  host, buffer EDRAM, viewport/scissor, resolves, fetch; não existe representação <1×.
+- Shaders de resolve copy (`resolve_fast_*`/`resolve_full_*`, bytecode pré-compilado) só têm
+  variantes `_scaled` para escala inteira >1; downscale precisaria de shaders novos (upscale no
+  resolve).
+- `host_depth_store` (~24 dispatches/frame no boot) é SPIR-V pré-compilado sem fonte local; lê a
+  imagem de depth do host em coordenadas de guest — precisaria de variante meia-res.
+- Gerador de transfer shaders (~1,7k linhas) usa `tile_width_samples = 80 * scale`; adaptável se
+  os tiles forem em meia-res, mas os caminhos depth/stencil/MSAA ficam por validar.
+- `scaled_resolve` e `textures_resolution_scaled` são assimétricos (>1 multiplica; <1 precisaria
+  dividir no fetch).
+
+**Design mais curto proposto (para etapa própria):** manter EDRAM/resolves em resolução de guest
+(sem mexer nos resolve copy shaders nem nas texturas de guest) e reduzir só os render targets
+host + viewport/scissor:
+1. RTs host com largura/altura ÷2 (`host_extent`/framebuffers ÷2).
+2. `UpdateDynamicState`: viewport/scissor ÷2; `GetHostViewport`: `xy_offset/xy_extent` ÷2 (NDC
+   fica igual).
+3. Dump (`GetDumpPipeline`, SPIR-V gerado em C++): ler o RT host em `source_pixel >> 1`
+   (upscale nearest na escrita do EDRAM); dump/resolve seguem em resolução de guest.
+4. Gerador de transfer: `tile_width/height_samples` ÷2 e `pixels_to_ndc` ajustado; clear rects ÷2.
+5. `host_depth_store`: criar variante meia-res (GLSL via glslang em runtime ou estender gerador).
+6. Setting novo (ex.: `gpu.resolution_downscale = 1|2`, restart), começando só no Vulkan.
+Ganho esperado ≈ +28,5% (fragment) + parte de resolve/dump (não reduzida neste design); validar
+com screenshot pixel-idêntico ao baseline e FPS.
+
 ## Próximo passo concreto
 
-1. **Item 3 — resolução interna <1×** (maior alavanca GPU-bound; mudança estrutural de
-   EDRAM/RT/resolves).
+1. **Item 3 — implementar o design de downscale** (multi-sessão; começando no Vulkan).
 2. **Item 1 (continuação possível):** direct resolve de verdade (elimina o dump; teto medido
    +15,8%) — trabalho grande de shader; D3D12 dump division.
 3. Manter só otimizações com ganho reproduzível sem regressão.
