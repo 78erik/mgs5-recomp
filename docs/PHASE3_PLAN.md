@@ -7,8 +7,10 @@ apenas ganhos reproduzíveis*.
 
 ## Sequência de trabalho (definida pelo usuário)
 
-1. **resolve** — reduzir o custo de resolve/clear/dump de EDRAM.
-2. **queries** — occlusion queries reais.
+1. **resolve** — reduzir o custo de resolve/clear/dump de EDRAM. *(feito: dump division +3,5%;
+   ver "Item 1 — resolve")*
+2. **queries** — occlusion queries reais. *(verificado: o jogo não usa no trajeto validado; ver
+   "Item 2 — queries")*
 3. **resolução** — resolução interna <1×.
 4. **testes** — suíte de testes.
 5. **port android** — backend/toolchain Android.
@@ -26,7 +28,7 @@ apenas ganhos reproduzíveis*.
 | Cena | D3D12 | Vulkan | Fonte |
 |---|---|---|---|
 | boot/loading | 38,0 fps | **40,0 fps (+5%)** | logger temporário de swap (2026-12-22) |
-| prólogo jogável | 27,3 fps | a medir | PresentMon (ADR 0001) |
+| prólogo jogável | 27,3 fps | **28,1 fps** | D3D12: PresentMon (ADR 0001); Vulkan: logger de swap (2026-12-24) |
 
 Ganhos já aplicados e mantidos:
 - `gpu.xenos.execute_unclipped_draw_vs_on_cpu = true` (boot +56%, prólogo +43%).
@@ -56,8 +58,9 @@ Ganhos já aplicados e mantidos:
    clamp de scissor/MRT (`mrt_edram_used_range_clamp_to_min`).
 4. **Resolução interna <1×** — alavanca estrutural já identificada como o maior ganho para
    GPU-bound; mudança estrutural (escala de EDRAM/RT/resolves). Inevitável para o Switch.
-5. **Occlusion queries reais** — hoje `query_occlusion_fake_sample_count=1000` retorna valor
-   fake; se o jogo culla por oclusão, queries reais podem cortar draws.
+5. ~~**Occlusion queries reais** — hoje `query_occlusion_fake_sample_count=1000` retorna valor
+   fake; se o jogo culla por oclusão, queries reais podem cortar draws.~~ Ver "Item 2 — queries":
+   o SDK já implementa queries reais e o jogo não emite queries no trajeto validado.
 6. **Tornar seguros os cvars de +2–4%** rejeitados por risco de coerência
    (`readback_memexport=false` +3,6%; `clear_memory_page_state=false` +2,2%) via dirty-tracking
    seletivo em vez de desligar globalmente.
@@ -110,13 +113,32 @@ instrumentação temporária no cache de render targets (removida depois):
 - **Pendência:** a mesma divisão existe no dump do D3D12 (`d3d12/render_target_cache.cpp`, DXBC
   `OpUDiv`); portar quando/se o D3D12 voltar a ser usado.
 
+## Item 2 — queries (2026-12-24)
+
+- O SDK v0.11 **já implementa occlusion queries reais** nos dois backends
+  (`BeginGuestOcclusionQuery` / `EndGuestOcclusionQuery` / `NormalizeOcclusionSamples` /
+  `WriteGuestOcclusionResult`, gated por `gpu.xenos.occlusion_query_enable = true`), com fallback
+  para `query_occlusion_fake_sample_count` (1000) só quando os recursos/estado falham. Porém o
+  `EndGuestOcclusionQuery` faz `EndSubmission + AwaitAllQueueOperationsCompletion` (sync total da
+  GPU) por query — seria muito caro se o jogo usasse muitas.
+- **Medição (instrumentação temporária, removida):** boot/loading e prólogo jogável (harness de
+  input reaplicado só para navegar; save existente), Vulkan Release:
+  - **`EVENT_WRITE_ZPD` = 0 e `EVENT_WRITE_EXT` = 0 no run inteiro** (174 amostras de 1 s,
+    incluindo gameplay) — o jogo **não usa occlusion queries** nesse caminho. Os
+    `EVENT_WRITE` (~3,5k/s) e `EVENT_WRITE_SHD` (~0,9k/s) são eventos de sincronização, não queries.
+  - **Medição pendente A.1 concluída de passagem:** prólogo jogável no Vulkan = **28,1 fps**
+    (D3D12 antigo: 27,3 fps, coerente com o +3,5% do dump); boot no mesmo run 41–42,5 fps.
+- **Conclusão:** nada a otimizar no caminho de queries para o trajeto validado (boot → título →
+  prólogo). Se cenas futuras (mundo aberto) usarem queries, o gargalo provável é o sync por query
+  no `EndGuestOcclusionQuery` — trocar por readback assíncrono/em lote antes de qualquer outra coisa.
+
 ## Próximo passo concreto
 
-1. **Item 2 — queries:** avaliar occlusion queries reais (hoje `query_occlusion_fake_sample_count`).
+1. **Item 3 — resolução interna <1×** (maior alavanca GPU-bound; mudança estrutural de
+   EDRAM/RT/resolves).
 2. **Item 1 (continuação possível):** direct resolve de verdade (elimina o dump; teto medido
    +15,8%) — trabalho grande de shader; D3D12 dump division.
-3. Medir prólogo no Vulkan (item A.1) quando houver harness de input.
-4. Manter só otimizações com ganho reproduzível sem regressão.
+3. Manter só otimizações com ganho reproduzível sem regressão.
 
 ## Critérios de saída (provisórios)
 

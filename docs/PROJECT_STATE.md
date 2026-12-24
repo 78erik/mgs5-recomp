@@ -39,6 +39,14 @@
   constants): **41,4 vs 40,0 fps (+3,5%)**, screenshot pixel-idêntico ao baseline, build limpo
   validado. A mesma divisão ainda existe no dump do D3D12 (não portado). Detalhes em
   `docs/PHASE3_PLAN.md`.
+- **Fase 3 — item 2 "queries" (2026-12-24):** o SDK já implementa occlusion queries reais
+  (Vulkan/D3D12, `occlusion_query_enable = true`) com fallback para a contagem fake; a leitura do
+  resultado é síncrona (`EndSubmission` + `AwaitAllQueueOperationsCompletion` por query).
+  Instrumentação temporária (removida) em boot/loading e prólogo jogável (harness de input
+  reaplicado só para o teste): **`EVENT_WRITE_ZPD` = 0 e `EVENT_WRITE_EXT` = 0 no run inteiro** —
+  o jogo não usa occlusion queries nesse trajeto; nada a otimizar aqui por ora. De passagem,
+  medido o prólogo jogável no Vulkan: **28,1 fps** (D3D12 antigo 27,3). Se cenas futuras usarem
+  queries, trocar o sync por query por readback assíncrono/em lote.
 - **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), resolução interna <1× e orçamento de CPU/GPU do Switch. Ver `docs/PHASE3_PLAN.md`.
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
