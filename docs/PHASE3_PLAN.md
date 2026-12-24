@@ -239,11 +239,56 @@ Conclusões:
 Nenhum código novo foi mantido nesta rodada; a árvore do SDK foi restaurada ao estado do HEAD
 `6377bed` (instrumentação e experimentos revertidos, binários reconstruídos e validados).
 
+## Item 1 (continuação 3) — direct resolve revertido e diagnóstico de draws (2026-12-24)
+
+**Direct resolve (32 bpp 1x), implementado e revertido.** O shader próprio (SPIR-V gerado pelo
+`SPIRVBuilder`) lê o render target direto com `texelFetch`, mapeia amostra de EDRAM→RT com recíproco
+de pitch e grava no destino com o mesmo tiling do copy. Elegibilidade: 32 bpp 1x, sem depth, pitch
+≤ 256, um único retângulo de dump, endian ≤ 16in32, sem array. Em ~26 s de boot, ~32,9 mil resoluções
+passaram pelo caminho direto.
+
+| Medição | Fallback (dump) | Direct resolve | Ganho |
+|---|---|---|---|
+| Boot (fps, mediana) | 44,5 | 44,9 | +0,9% |
+| Prólogo (fps, mediana, 2 pares A/B) | 29,4 / 29,4 | 30,3 / 29,6 | +0,7% a +3% (média ~+2%) |
+
+- Imagem: boot com direto vs fallback, diferença máxima 7 (ruído de captura do próprio baseline: 6),
+  nenhum pixel acima de 10. Prólogo visualmente igual. Sem VUID, validação, device lost ou falha de
+  criação de pipeline.
+- O teto de +10–15% não se confirmou: o shader direto lê o RT com o mesmo padrão de texel fetch do
+  dump, então só remove o EDRAM intermediário e a segunda dispatch. Não atende ao critério de ganho
+  reproduzível.
+- Decisão: **revertido** (escolha do usuário). O SDK voltou ao estado de patches; o scaffold
+  `TryDirectResolve` é do HEAD upstream e foi mantido como estava. Smoke test do boot pós-reversão:
+  diferença máxima 6 vs baseline, sem erros fatais.
+- Nota para medições futuras: `TryGetPipelineCreationArgumentsForDescription failed` (`vertex_shader_not_found`)
+  aparece em contagens que variam entre execuções (0, 159, 320, 473, 1027) conforme o estado do
+  pipeline cache. Não é sinal de regressão por si só; comparar A/B sempre no mesmo estado de cache.
+
+**Dedupe de dumps: rejeitado.** Dumps consecutivos com o mesmo retângulo e sem nenhum `Update` (draw)
+nem clear no intervalo: 1.184 de 68.000 (1,7%). Eliminá-los economiza menos de 0,2% do frame.
+
+**Ablação de draws (boot, logger temporário, revertida):** pular `vkCmdDraw`/`vkCmdDrawIndexed`
+mantendo todo o resto (binds, barreiras, dumps, copies, transfers):
+
+| Experimento | Boot (fps) | Tempo de frame |
+|---|---|---|
+| Base (patches) | 44,5 | ~22,5 ms |
+| Sem draws | 67,9 (+53%) | ~14,7 ms |
+
+- Execução dos draws ≈ 7,7 ms (~34% do frame). Os ~14,7 ms restantes não são draws: incluem o dump
+  (~2,4 ms, já medido), copies, transfers/clears de render target (`PerformTransfersAndResolveClears`,
+  draws internos não cobertos por essa ablação), barreiras, troca de render pass e possivelmente CPU.
+- Caveat: sem draws, nenhum pixel é escrito, então é um limite de ganho, não uma medição exata.
+- Conclusão: o gargalo principal **não** está no draw nem no dump isoladamente. A próxima otimização
+  precisa de perfil por categoria antes de implementar.
+
 ## Próximo passo concreto
 
-1. **Decisão necessária:** seguir para o *direct resolve* (ganho maior, projeto grande: copy
-   precisa ser reimplementado para os formatos usados pelo MGS5) ou para os divisores restantes
-   (teto +4,3%, médio risco).
+1. **Perfil de GPU por categoria** (timestamps de GPU temporários via `vkCmdWriteTimestamp`) para
+   quebrar os ~14,7 ms fora dos draws em: transfers/clears de RT, dump, copy, barreiras e troca de
+   render pass; e checar se o boot sem draws ainda é CPU-bound. Só então escolher a otimização.
+   Alternativa de médio risco já medida: divisores restantes (teto +4,3%).
 2. Investigar o artefato 3D do downscale (transfers MSAA↔1x vistos 7–8×/frame no gameplay,
    `mode=1` 4x↔1x pitch 13) para habilitar `downscale=2` como opção estável (Switch).
 3. **Itens 4–6 da sequência:** testes, port Android, port Switch.

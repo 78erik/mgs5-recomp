@@ -71,6 +71,12 @@
   efeito). Memexport usa o caminho síncrono em 92–98% das leituras (~3,6%; exige mudar coerência).
   Próxima alavanca: direct resolve (+10–15%, projeto grande) — decisão pendente. Ver
   `docs/PHASE3_PLAN.md`, "Item 1 (continuação 2)".
+- **Fase 3 — direct resolve revertido (2026-12-24):** implementado para 32 bpp 1x (shader SPIR-V
+  próprio, elegibilidade estrita). Ganho medido pequeno: boot 44,5 → 44,9 fps (+0,9%), prólogo
+  +0,7% a +3%; imagem dentro do ruído. Decisão do usuário: revertido. Dedupe de dumps rejeitado (1,7%
+  redundante). Ablação de draws: sem draws o boot vai a 67,9 fps (+53%), ou seja, ~34% do frame são
+  draws e ~2/3 são trabalho fora dos draws. Próximo passo: perfil de GPU por categoria. Ver
+  `docs/PHASE3_PLAN.md`, "Item 1 (continuação 3)".
 - **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), artefato 3D do `resolution_downscale=2` (experimental, padrão nativo) e orçamento de CPU/GPU do Switch; próximas alavancas GPU em `PHASE3_PLAN.md`. Ver `docs/PHASE3_PLAN.md`.
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
