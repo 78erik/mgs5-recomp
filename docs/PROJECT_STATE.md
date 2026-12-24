@@ -79,8 +79,9 @@
 - **Fase 3 — perfil por categoria (2026-12-24, sem código novo):** ablações no boot (base 44,5 fps):
   transfers/clears ~26% do frame (sem eles 60,3 fps), draws ~34%, dump ~10%, copy ~8%. Transfers
   cobrem ~23 milhões de px por frame (~25× a tela), com ~21 retângulos grandes (256 mil–1 milhão px)
-  por frame respondendo por ~54% da área. Próximo passo: origem desses transfers grandes (redundância
-  ou ping-pong de RT). Ver `docs/PHASE3_PLAN.md`, "Perfil por categoria".
+  por frame respondendo por ~54% da área. Origem (2026-12-24): ping-pong do depth da base 0 entre
+  1x e 2x MSAA (~62% dos tiles), ~3,1 ms no depth e ~2,1 ms na cor. Pular o transfer de volta redundante
+  daria ~3% (não implementado). Decisão pendente: ver `docs/PHASE3_PLAN.md`, "Origem dos transfers grandes".
 - **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), artefato 3D do `resolution_downscale=2` (experimental, padrão nativo) e orçamento de CPU/GPU do Switch; próximas alavancas GPU em `PHASE3_PLAN.md`. Ver `docs/PHASE3_PLAN.md`.
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como

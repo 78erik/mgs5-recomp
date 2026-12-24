@@ -310,14 +310,38 @@ Leitura:
 - Resto fora de draws/dump/copy/transfers (~5 ms): barreiras, troca de render pass, memexport (~3,6%
   medido antes) e possivelmente CPU. Não isolado.
 
+## Origem dos transfers grandes (2026-12-24)
+
+Instrumentação temporária em `ChangeOwnership` (`pipeline/render_target/cache.cpp`), que cria um
+transfer quando um RT passa a ser dono de um intervalo de tiles de EDRAM antes owned por outro RT.
+
+Ablação por tipo de transfer (boot, base 44,5 fps = 22,5 ms por frame):
+
+| Ablação (ownership sem copiar o tipo) | Boot (fps) | Custo no frame |
+|---|---|---|
+| Sem transfers de **depth** | 51,7 | ~3,1 ms (14%) |
+| Sem transfers de **color** | 49,2 | ~2,1 ms (9%) |
+
+Origem (4.000 eventos ≥ 256 tiles, de ~190 frames):
+- **Ping-pong do depth da base 0 entre 1x e 2x MSAA**: ~62% dos tiles transferidos. Ida (1x←2x) e volta
+  (2x←1x) quase iguais em número (1.145 cada). Cada frame troca de MSAA ~6 vezes nesse depth.
+- **Depth ↔ color na mesma base 0** (host depth): ~22% dos tiles.
+- Demais bases (312, 585, 624): ~10%.
+
+Checagem de transfer de volta redundante (5.000 transfers de depth ≥ 256 tiles): só ~17–19% ocorrem
+sem nenhuma escrita de depth (proxy global: qualquer `z_write` desde que o RT intermediário assumiu a
+propriedade). Pular esses daria ~3% do frame no máximo. **Não implementado**: ganho pequeno e o proxy
+não é exato (exigiria rastrear escrita por intervalo de EDRAM, inclusive stencil e host depth).
+
+Leitura: o custo vem da alternância de MSAA sobre o mesmo depth, que o jogo faz várias vezes por frame.
+Cada troca copia o depth inteiro (~585 tiles). Reduzir de forma exata exige mudar quando a conversão
+acontece (lazy), o que é um projeto maior, ou tornar o shader de conversão MSAA↔1x mais barato.
+
 ## Próximo passo concreto
 
-1. **Origem dos transfers grandes:** instrumentação temporária com, por transfer grande, RT de origem e
-   destino (base, pitch, formato, MSAA), retângulo e se o destino foi escrito por draw desde o último
-   transfer. Se houver transfers redundantes ou ping-pong com a mesma região, avaliar um caminho
-   que preserve a correção (sem mudar a coerência do convidado).
-2. Se não houver redundância, otimizar o custo por pixel do shader de transfer, já que a cobertura é o
-   custo dominante. Alternativa de médio risco já medida: divisores restantes (teto +4,3%).
+1. **Decisão:** atacar o custo do ping-pong de MSAA no depth (~3,1 ms; lazy ou shader de conversão, projeto
+   maior) ou aceitar o ganho pequeno do pulo de transfer de volta (~3%, risco médio de correção).
+2. Divisores restantes dos SPIR-V pré-compilados (teto +4,3%, médio risco) continuam como alternativa.
 3. Itens 4–6 da sequência (testes, Android, Switch) seguem depois.
 2. Investigar o artefato 3D do downscale (transfers MSAA↔1x vistos 7–8×/frame no gameplay,
    `mode=1` 4x↔1x pitch 13) para habilitar `downscale=2` como opção estável (Switch).
