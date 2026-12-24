@@ -382,19 +382,36 @@ Cobertura real do draw dentro da banda transferida:
 - Os transfers sempre começam na tile 0 (`ChangeOwnership(key, 0, len)`): a banda vai da linha 0 até
   `EstimateMaxY`. O estimador (`draw_extent_estimator.cpp`) só dá o limite superior de Y; não há limite
   inferior. Transfer parcial (só as linhas que o draw toca) exige um estimador de Y mínimo conservador
-  e ownership por faixa de linhas. É um projeto de correção crítica, e o ganho ainda não foi medido.
+  e ownership por faixa de linhas. Medido abaixo: não compensa.
 
-Conclusão: o teto do ping-pong é ~2,4 ms (~11%), multiplicado pela fração de linhas da banda que o draw
-não toca (desconhecida). Nada foi implementado nesta etapa. O código foi revertido (SDK no estado de
-patches, DLLs reconstruídas e sem logger).
+Medição de cobertura (boot, instrumentação temporária, revertida). O estimador de vértices foi forçado com
+`--gpu.xenos.execute_unclipped_draw_vs_on_cpu_with_scissor=true`, só para medir:
+
+| Grupo de draws que geram transfer de depth | Eventos | Área da banda |
+|---|---|---|
+| 1–2 rects (≤ 6 índices) | ~46,8 mil | 92% |
+| 7–300 índices | ~1,2 mil | 8% |
+| > 300 índices | 0 | 0% |
+
+- Nos draws de ≤ 6 índices com o estimador de vértices ativo (84%), a faixa de vértices cobre a altura
+  inteira da banda (min Y < 1 px, max Y ≥ altura). Transfer parcial por linhas **não economiza nada** nesses draws.
+- 73% dos eventos de ≤ 6 índices têm `z_write`. 21% são `zfunc = ALWAYS` com `z_write` e sem stencil,
+  candidatos a sobrescrita total do depth. Pular por sobrescrita exige provar cobertura total em X, Y e
+  amostras, incluindo bordas de meio pixel. O teto é ~21% de ~2,4 ms (~0,5 ms, ~2%).
+- Nenhum evento tem `zfunc = ALWAYS` sem escrita, então a hipótese "depth não tocado" não se aplica.
+
+Conclusão: o ping-pong vem de draws pequenos (1–2 rects) de altura inteira que leem ou escrevem depth no
+outro MSAA. Não há ganho exato barato: o transfer parcial por linhas está refutado, e a sobrescrita exata
+teria teto ~2%. Eliminar o custo exige mudar a representação do depth entre MSAA 1x e 2x, um projeto
+grande de risco alto. O código foi revertido (SDK no estado de patches, DLLs reconstruídas e sem logger).
 
 ## Próximo passo concreto
 
-1. **Transfer parcial de depth por faixa de linhas:** primeiro medir a fração de linhas tocadas por draw
-   (exige limite inferior de Y, por exemplo medido via VS na CPU ou readback de amostra), depois decidir.
-   Projeto grande, risco de correção.
-2. Não testado: LOAD/STORE do render pass de transfer sobre o `host_extent` inteiro. Para draws, o teste de
-   `renderArea` não mudou FPS; para transfers, não foi medido.
+1. **Decisão pendente:** (a) sobrescrita exata para quads `ALWAYS` + `z_write` (teto ~2%, risco médio);
+   (b) mudança de representação do depth entre MSAA 1x e 2x (projeto grande, teto ~14% do depth inteiro);
+   (c) seguir para os itens 4–6.
+2. Não testado: LOAD/STORE do render pass de transfer sobre o `host_extent` inteiro (ganho provavelmente
+   pequeno, porque o custo principal está nos draws).
 3. Divisores restantes dos SPIR-V pré-compilados (teto +4,3%, médio risco) continuam como alternativa.
 4. Artefato 3D do `resolution_downscale=2`: adiado por decisão do usuário (ver `PROJECT_STATE.md`).
 5. **Itens 4–6 da sequência:** testes, port Android, port Switch.
