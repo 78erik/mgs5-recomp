@@ -283,12 +283,42 @@ mantendo todo o resto (binds, barreiras, dumps, copies, transfers):
 - Conclusão: o gargalo principal **não** está no draw nem no dump isoladamente. A próxima otimização
   precisa de perfil por categoria antes de implementar.
 
+## Perfil por categoria (2026-12-24)
+
+Ablação por categoria no boot (logger temporário, revertida; base 44,5 fps = 22,5 ms/frame). Cada
+ablação pula só o trabalho da categoria, mantendo o resto. Os custos não são aditivos.
+
+| Ablação | Boot (fps) | Custo estimado no frame |
+|---|---|---|
+| Sem draws (`vkCmdDraw`/`DrawIndexed`) | 67,9 | ~7,7 ms (34%) |
+| Sem transfers/clears (`PerformTransfersAndResolveClears`) | 60,3 | ~5,9 ms (26%) |
+| Sem dump (dispatch, medição anterior) | 49,3 | ~2,2 ms (10%) |
+| Sem copy (dispatch do resolve) | 48,5 | ~1,9 ms (8%) |
+| Sem dump + copy + transfers | 76,8 | sobra 13,0 ms |
+
+Transfers (contagem com instrumentação temporária, 1.258 frames):
+- ~131 draws de transfer por frame, ~178 retângulos por frame, **~23,3 milhões de pixels cobertos por
+  frame** (~25× a área da tela 1280×720).
+- Por faixa de área do retângulo, por frame: <16 mil px: ~61 retângulos (1,5% da área);
+  16–64 mil: ~42 (7,4%); 64–256 mil: ~51 (37%); **256 mil–1 milhão: ~21 (54%)**.
+- Caminho de resolve clear: 0,5% da área. O custo vem do caminho de *ownership* de EDRAM, não de clear.
+
+Leitura:
+- Transfers são o maior custo isolado (26%). Quase todo o custo está em ~21 retângulos grandes por
+  frame, cada um com ~60% da tela. Hipótese a verificar: trocas de RT sobre a mesma região de EDRAM que
+  copiam conteúdo que depois será sobrescrito, ou pares de RT que se alternam (ping-pong).
+- Resto fora de draws/dump/copy/transfers (~5 ms): barreiras, troca de render pass, memexport (~3,6%
+  medido antes) e possivelmente CPU. Não isolado.
+
 ## Próximo passo concreto
 
-1. **Perfil de GPU por categoria** (timestamps de GPU temporários via `vkCmdWriteTimestamp`) para
-   quebrar os ~14,7 ms fora dos draws em: transfers/clears de RT, dump, copy, barreiras e troca de
-   render pass; e checar se o boot sem draws ainda é CPU-bound. Só então escolher a otimização.
-   Alternativa de médio risco já medida: divisores restantes (teto +4,3%).
+1. **Origem dos transfers grandes:** instrumentação temporária com, por transfer grande, RT de origem e
+   destino (base, pitch, formato, MSAA), retângulo e se o destino foi escrito por draw desde o último
+   transfer. Se houver transfers redundantes ou ping-pong com a mesma região, avaliar um caminho
+   que preserve a correção (sem mudar a coerência do convidado).
+2. Se não houver redundância, otimizar o custo por pixel do shader de transfer, já que a cobertura é o
+   custo dominante. Alternativa de médio risco já medida: divisores restantes (teto +4,3%).
+3. Itens 4–6 da sequência (testes, Android, Switch) seguem depois.
 2. Investigar o artefato 3D do downscale (transfers MSAA↔1x vistos 7–8×/frame no gameplay,
    `mode=1` 4x↔1x pitch 13) para habilitar `downscale=2` como opção estável (Switch).
 3. **Itens 4–6 da sequência:** testes, port Android, port Switch.
