@@ -32,6 +32,8 @@ Ganhos já aplicados e mantidos:
 - `gpu.xenos.execute_unclipped_draw_vs_on_cpu = true` (boot +56%, prólogo +43%).
 - Throttle de `KernelThread::WriteKernelTime` a 1 ms (`rexglue-mgs5-runtime-perf.patch`, CPU, sem FPS).
 - Backend padrão **Vulkan** (+5% no boot, alinhado ao alvo ARM64).
+- Remoção da divisão em runtime no shader de dump do Vulkan (**+3,5%** no boot: 40,0 → 41,4 fps;
+  `patches/rexglue-mgs5-vulkan-dump-source-tiles.patch`, ver "Item 1 — resolve" abaixo).
 
 ## Backlog priorizado
 
@@ -82,11 +84,39 @@ Ganhos já aplicados e mantidos:
 - Conclusão: o ganho restante exige mudança estrutural (resolução interna <1× ou resolve
   parcial/dirty), não mais cvars.
 
+## Item 1 — resolve (2026-12-23)
+
+Medições no Vulkan (boot/loading 1280×720, vsync off, Release, i3-10100F + RX550), com
+instrumentação temporária no cache de render targets (removida depois):
+
+- **Por frame:** ~56 resolves (copy dispatches), ~65 dumps de EDRAM, ~24 host depth stores.
+  Ex.: 2240 resolves/s a 40 fps; ~124,6k grupos de dump/frame (15,9M amostras) e ~30,1k grupos
+  de cópia/frame (15,4M pixels).
+- **Ablação** (pular cada sub-etapa, só para limitar o custo):
+  - pular o dump: **46,3 fps** vs 40,0 baseline (**+15,8%**);
+  - pular a cópia: **43,0 fps** (**+7,5%**);
+  - pular o host depth store: **40,8 fps** (**+2,1%**).
+- **Cache de validade de dump** (mesmo RT sem `Update` que o toque desde o último dump, com
+  cobertura de região): simulação mostrou que só 80/2600 dispatches (0,4% dos grupos) seriam
+  evitáveis — não viável (o jogo sempre redesenha o RT entre resolves).
+- **Achado:** o dump custa ~2× mais por invocação que a cópia; o shader de dump fazia uma
+  **divisão inteira em runtime** (`tile_index / source_pitch_tiles`, pitch não é potência de 2)
+  por invocação.
+- **Otimização implementada** (`patches/rexglue-mgs5-vulkan-dump-source-tiles.patch`): o host
+  calcula a linha/coluna inicial do tile na RT de origem uma vez por dispatch e passa por push
+  constants; o shader soma as coordenadas em vez de dividir.
+- **Resultado:** **41,4 fps vs 40,0 fps (+3,5%)**; screenshot da tela de loading pixel-idêntico
+  ao baseline (0 pixels diferem >30); build limpo sem instrumentação.
+- **Pendência:** a mesma divisão existe no dump do D3D12 (`d3d12/render_target_cache.cpp`, DXBC
+  `OpUDiv`); portar quando/se o D3D12 voltar a ser usado.
+
 ## Próximo passo concreto
 
-1. Medir prólogo no Vulkan (item A.1).
-2. Extrair os timings GPU da captura RenderDoc (item A.2).
-3. Atacar um único alvo GPU com evidência; manter só se houver ganho reproduzível sem regressão.
+1. **Item 2 — queries:** avaliar occlusion queries reais (hoje `query_occlusion_fake_sample_count`).
+2. **Item 1 (continuação possível):** direct resolve de verdade (elimina o dump; teto medido
+   +15,8%) — trabalho grande de shader; D3D12 dump division.
+3. Medir prólogo no Vulkan (item A.1) quando houver harness de input.
+4. Manter só otimizações com ganho reproduzível sem regressão.
 
 ## Critérios de saída (provisórios)
 

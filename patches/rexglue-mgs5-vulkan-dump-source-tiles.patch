@@ -1,0 +1,125 @@
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 388026e1..6f27436b 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -5020,6 +5020,14 @@ VkPipeline VulkanRenderTargetCache::GetDumpPipeline(DumpPipelineKey key) {
+   builder.addMemberName(type_push_constants, kDumpPushConstantOffsets, "offsets");
+   builder.addMemberDecoration(type_push_constants, kDumpPushConstantOffsets, spv::DecorationOffset,
+                               static_cast<int>(sizeof(u32) * kDumpPushConstantOffsets));
++  builder.addMemberName(type_push_constants, kDumpPushConstantSourceFirstX, "source_first_x");
++  builder.addMemberDecoration(type_push_constants, kDumpPushConstantSourceFirstX,
++                              spv::DecorationOffset,
++                              static_cast<int>(sizeof(u32) * kDumpPushConstantSourceFirstX));
++  builder.addMemberName(type_push_constants, kDumpPushConstantSourceFirstY, "source_first_y");
++  builder.addMemberDecoration(type_push_constants, kDumpPushConstantSourceFirstY,
++                              spv::DecorationOffset,
++                              static_cast<int>(sizeof(u32) * kDumpPushConstantSourceFirstY));
+   builder.addDecoration(type_push_constants, spv::DecorationBlock);
+   spv::Id push_constants =
+       builder.createVariable(spv::NoPrecision, spv::StorageClassPushConstant, type_push_constants,
+@@ -5107,18 +5115,22 @@ VkPipeline VulkanRenderTargetCache::GetDumpPipeline(DumpPipelineKey key) {
+                 builder.makeIntConstant(-static_cast<i32>(tile_width_half)))));
+   }
+ 
+-  spv::Id source_tile_index = builder.createBinOp(
+-      spv::OpISub, type_uint, edram_tile_index_non_wrapped,
+-      builder.createTriOp(spv::OpBitFieldUExtract, type_uint, offsets_constant,
+-                          const_edram_base_tiles_bits_plus_1,
+-                          builder.makeUintConstant(xenos::kEDRAMBaseTilesBits)));
+-  spv::Id source_pitch_tiles =
+-      builder.createTriOp(spv::OpBitFieldUExtract, type_uint, pitches_constant,
+-                          const_edram_pitch_tiles_bits, const_edram_pitch_tiles_bits);
+-  spv::Id source_tile_index_y =
+-      builder.createBinOp(spv::OpUDiv, type_uint, source_tile_index, source_pitch_tiles);
+-  spv::Id source_tile_index_x =
+-      builder.createBinOp(spv::OpUMod, type_uint, source_tile_index, source_pitch_tiles);
++  // The source tile coordinates of the dispatch's first tile are passed by the host, so the
++  // shader doesn't need to divide the source tile index by the source pitch per invocation.
++  id_vector_temp.clear();
++  id_vector_temp.push_back(builder.makeIntConstant(kDumpPushConstantSourceFirstX));
++  spv::Id source_first_x = builder.createLoad(
++      builder.createAccessChain(spv::StorageClassPushConstant, push_constants, id_vector_temp),
++      spv::NoPrecision);
++  id_vector_temp.clear();
++  id_vector_temp.push_back(builder.makeIntConstant(kDumpPushConstantSourceFirstY));
++  spv::Id source_first_y = builder.createLoad(
++      builder.createAccessChain(spv::StorageClassPushConstant, push_constants, id_vector_temp),
++      spv::NoPrecision);
++  spv::Id source_tile_index_x = builder.createBinOp(spv::OpIAdd, type_uint, source_first_x,
++                                                    rectangle_tile_index_x);
++  spv::Id source_tile_index_y = builder.createBinOp(spv::OpIAdd, type_uint, source_first_y,
++                                                    rectangle_tile_index_y);
+   spv::Id source_sample_x = builder.createBinOp(
+       spv::OpIAdd, type_uint,
+       builder.createBinOp(spv::OpIMul, type_uint, const_tile_width, source_tile_index_x),
+@@ -5556,7 +5568,8 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+   VkDescriptorSet last_source_descriptor_set = VK_NULL_HANDLE;
+   DumpPitches last_pitches;
+   DumpOffsets last_offsets;
+-  bool pitches_bound = false, offsets_bound = false;
++  DumpSourceTiles last_source_tiles{};
++  bool pitches_bound = false, offsets_bound = false, source_tiles_bound = false;
+   bool all_pipelines_available = true;
+   for (const DumpInvocation& invocation : dump_invocations_) {
+     const ResolveCopyDumpRectangle& rectangle = invocation.rectangle;
+@@ -5620,6 +5633,26 @@ bool VulkanRenderTargetCache::DumpRenderTargets(u32 dump_base, u32 dump_row_leng
+                                           sizeof(u32) * kDumpPushConstantOffsets,
+                                           sizeof(last_offsets), &last_offsets);
+       }
++      {
++        // Source tile coordinate of the dispatch's first tile, computed here once instead of
++        // dividing by the source pitch per invocation in the shader.
++        const u32 source_pitch_tiles = rt_key.GetPitchTiles();
++        const u32 first_tile_in_source =
++            static_cast<u32>(offsets.dispatch_first_tile) - rt_key.base_tiles;
++        DumpSourceTiles source_tiles;
++        source_tiles.first_x = first_tile_in_source % source_pitch_tiles;
++        source_tiles.first_y = first_tile_in_source / source_pitch_tiles;
++        if (last_source_tiles != source_tiles) {
++          last_source_tiles = source_tiles;
++          source_tiles_bound = false;
++        }
++        if (!source_tiles_bound) {
++          source_tiles_bound = true;
++          command_buffer.CmdVkPushConstants(pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT,
++                                            sizeof(u32) * kDumpPushConstantSourceFirstX,
++                                            sizeof(last_source_tiles), &last_source_tiles);
++        }
++      }
+       command_processor_.SubmitBarriers(true);
+       command_buffer.CmdVkDispatch(
+           (GetDrawResolutionScaleX() *
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.h b/src/gpu/xenos/vulkan/render_target_cache.h
+index 54a531a1..2df0a463 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.h
++++ b/src/gpu/xenos/vulkan/render_target_cache.h
+@@ -670,6 +670,16 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+     bool operator!=(const DumpOffsets& other_offsets) const { return !(*this == other_offsets); }
+   };
+ 
++  struct DumpSourceTiles {
++    /** Tile coordinate within the source render target of the first tile of the dispatch. */
++    u32 first_x;
++    u32 first_y;
++    bool operator==(const DumpSourceTiles& other_tiles) const {
++      return first_x == other_tiles.first_x && first_y == other_tiles.first_y;
++    }
++    bool operator!=(const DumpSourceTiles& other_tiles) const { return !(*this == other_tiles); }
++  };
++
+   enum DumpDescriptorSet : u8 {
+     /**
+      * Never changes. Same in both color and depth pipeline layouts and kept first for pipeline
+@@ -687,6 +697,12 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+     kDumpPushConstantPitches,
+     /** May be changed multiple times for the same source. */
+     kDumpPushConstantOffsets,
++    /**
++     * Tile within the source render target of the first tile of the dispatch, so the shader
++     * doesn't need to divide the source tile index by the source pitch per invocation.
++     */
++    kDumpPushConstantSourceFirstX,
++    kDumpPushConstantSourceFirstY,
+ 
+     kDumpPushConstantCount,
+   };

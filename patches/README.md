@@ -58,6 +58,28 @@ Aplicar (no checkout do SDK):
 git -C G:\tools\rexglue-sdk apply G:\pro\recomp\patches\rexglue-mgs5-runtime-perf.patch
 ```
 
+## `rexglue-mgs5-vulkan-dump-source-tiles.patch` (manter)
+
+Otimização de GPU medida na Fase 3 (boot/loading Vulkan, 1280×720, Release, i3-10100F + RX550:
+40,0 → 41,4 fps, +3,5%; screenshot pixel-idêntico ao baseline):
+
+- `src/gpu/xenos/vulkan/render_target_cache.{cpp,h}`: o shader de dump EDRAM (host render target →
+  buffer EDRAM) fazia uma divisão inteira em runtime por invocação
+  (`tile_index / source_pitch_tiles`; o pitch em tiles não é potência de 2). Agora o host calcula
+  a linha/coluna do tile inicial na RT de origem uma vez por dispatch e passa por push constants
+  (`DumpSourceTiles`), e o shader só soma às coordenadas do tile do dispatch.
+- Medições de apoio: o dump custa ~2× mais por invocação que a cópia do resolve; pular o dump
+  renderia até +15,8% (teto de um direct resolve real); cache de validade de dump não é viável
+  (só 0,4% dos grupos seriam evitáveis).
+- A mesma divisão continua no shader de dump do D3D12 (`d3d12/render_target_cache.cpp`, DXBC
+  `OpUDiv`) — portar se o D3D12 voltar a ser usado.
+
+Aplicar (no checkout do SDK, antes ou depois dos demais; arquivos disjuntos):
+
+```powershell
+git -C G:\tools\rexglue-sdk apply G:\pro\recomp\patches\rexglue-mgs5-vulkan-dump-source-tiles.patch
+```
+
 ## Instrumentação temporária (removida na limpeza da Fase 2)
 
 Durante 2C–2E o SDK local teve instrumentação temporária para diagnóstico/automação:

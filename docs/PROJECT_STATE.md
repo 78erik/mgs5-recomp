@@ -30,6 +30,15 @@
   1280×720/vsync off, Release, i3-10100F + RX550 — **Vulkan ~40,0 fps vs D3D12 ~38,0 fps (+5%)**.
   O ganho é reproduzível no estado estacionário (39,8–40,0 vs 37,8–38,1). A troca mantém o caminho
   do host alinhado ao backend Vulkan do alvo ARM64.
+- **Fase 3 — item 1 "resolve" (2026-12-23):** instrumentação temporária no cache de render targets
+  Vulkan (removida) mostrou por frame ~56 resolves, ~65 dumps de EDRAM e ~24 host depth stores.
+  Ablação: pular dump daria +15,8% (46,3 vs 40,0 fps), pular cópia +7,5%, pular depth store +2,1%;
+  cache de validade de dump só evitaria 0,4% dos grupos (inviável). Causa apontada: divisão inteira
+  em runtime por invocação no shader de dump (`tile_index / source_pitch_tiles`). Corrigido em
+  `patches/rexglue-mgs5-vulkan-dump-source-tiles.patch` (host passa o tile inicial por push
+  constants): **41,4 vs 40,0 fps (+3,5%)**, screenshot pixel-idêntico ao baseline, build limpo
+  validado. A mesma divisão ainda existe no dump do D3D12 (não portado). Detalhes em
+  `docs/PHASE3_PLAN.md`.
 - **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), resolução interna <1× e orçamento de CPU/GPU do Switch. Ver `docs/PHASE3_PLAN.md`.
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
