@@ -26,3 +26,13 @@ Xenos → D3D12.
 Nenhum arquivo proprietário do jogo (XEX, assets, conteúdo instalado, capturas) é
 versionado. `game/`, `generated/`, builds (`out/`, `build/`), `user/`, cache e capturas são
 ignorados pelo git; é necessário ter o dump do jogo localmente.
+
+## Uso rapido (Windows)
+
+1. Tenha um dump local do jogo (com `Default.xex` e a pasta `4B4E085E`).
+2. Execute `setup_rom.cmd` (ou `powershell -ExecutionPolicy Bypass -File .\setup_rom.ps1`) e selecione a pasta do jogo.
+   - O script salva o caminho em `rexglue_mgs5/game_path.txt` (local, ignorado pelo git) e cria o junction `game/Metal Gear Solid V The Phantom Pain`.
+3. Compile: `cmake --build rexglue_mgs5/out/build/win-amd64 --config Release --target mgs5 -j 4`
+4. Rode: `.\rexglue_mgs5\run_mgs5.ps1`
+
+O caminho da ROM nao e commitado; cada pessoa aponta para a propria copia local.
