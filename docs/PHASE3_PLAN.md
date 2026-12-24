@@ -206,18 +206,48 @@ desenhados/clears reduziu a área de load/store em 3–7×, mas **não mudou o F
 Também testado e revertido: eliminar as divisões constantes do shader de dump via dispatch 3D
 (índice do tile/workgroup) — 44,0 → 44,0 fps (compilador já reduz divisão por constante).
 
+## Item 1 (continuação 2) — ablação do resolve e candidatos descartados (2026-12-24)
+
+Baseline do HEAD `6377bed` com logger temporário de swap: **44,5 fps** no boot (10 amostras).
+Contagens por frame no boot (instrumentação temporária, removida): ~56 resolves; ~65 dispatches de
+dump; ~12,4 mil tiles de EDRAM dumpados (1 tile = 80×16 amostras em 1x); ~30 mil grupos de cópia.
+O dump cobre exatamente o footprint de EDRAM que o copy lê (arredondado a tile), então o volume é
+consequência de quantos resolves o jogo faz, não de área desperdiçada.
+
+| Experimento | Boot (fps) | Resultado |
+|---|---|---|
+| Dispatch do dump com 0 grupos (mantém barreiras, binds, layout e render pass end) | 49,3 | **teto +10,8%** do trabalho de compute do dump |
+| Divisões restantes zeradas nos SPIR-V pré-compilados (`resolve_fast_32bpp_1x2xmsaa` ×2, `resolve_full_32bpp` ×2, `host_depth_store_1xmsaa` ×1) | 46,4 | teto **+4,3%** (superior: zerar índices também muda o padrão de acesso) |
+| Layout `VK_IMAGE_LAYOUT_GENERAL` para leitura de RT (7 pontos) | 34,2 | **−23%**: RADV perde a compressão DCC do RT; rejeitado |
+| Grupo do dump 8×8 / 16×16 / 16×8 / 8×16 | 44,6 / 44,6 / 44,5 / 44,5 | sem efeito; mantido 8×16 |
+| Pular barreira RAR entre dumps consecutivos do mesmo RT | 44,5 | sem efeito; revertido |
+| Memexport: contagem de leituras por segundo | — | 92–98% usam o caminho **síncrono** (o fast path quase nunca é elegível sob GPU-bound) |
+
+Conclusões:
+- A sincronização do dump é dependência real (o dump lê o RT que os draws acabaram de escrever);
+  não há barreira redundante relevante para remover.
+- O custo restante do resolve é de volume (dump + copy) e de dependência. Só o *direct resolve*
+  (RT host → guest em um passo, sem EDRAM intermediária) elimina o dump: teto **+10–15%**, mas exige
+  reimplementar o copy (`resolve_copy` é SPIR-V pré-compilado sem fonte) para os formatos
+  suportados. É o próximo grande item, com alto risco e precisa de decisão.
+- Divisores restantes: teto +4,3%. Realizável só com semântica dos divisores (push constants de
+  pitch/base) e reescrita SPIR-V com recíproco ou ponto flutuante + correção; ganho esperado menor.
+- Memexport: o custo (~3,6%, medido com `readback_memexport=false`) vem do caminho síncrono por
+  draw. Reduzir exige mudar o momento em que a memória do convidado fica coerente (design, não
+  otimização local). Não aplicado.
+
+Nenhum código novo foi mantido nesta rodada; a árvore do SDK foi restaurada ao estado do HEAD
+`6377bed` (instrumentação e experimentos revertidos, binários reconstruídos e validados).
+
 ## Próximo passo concreto
 
-1. **Otimizações GPU (próximas alavancas):**
-   - *Direct resolve* de verdade (ler o RT host direto para o destino, eliminando o dump;
-     teto medido +15,8% no boot) — maior custo restante, trabalho de shader;
-   - **resolve copy compute** (shaders pré-compilados `resolve_fast_*`/`resolve_full_*`; ablação
-     antiga +7,5% incluía o custo das divisões agora removidas no shader de transferência) e
-     **host depth store** (SPIR-V pré-compilado com divisão em runtime; ablação +2,1%);
-   - investigar o artefato 3D do downscale (transfers MSAA↔1x foram vistos 7–8×/frame no
-     gameplay: `mode=1` 4x↔1x pitch 13) para habilitar `downscale=2` como opção estável (Switch).
-2. **Itens 4–6 da sequência:** testes, port Android, port Switch.
-3. Manter só otimizações com ganho reproduzível sem regressão (padrão nativo preservado).
+1. **Decisão necessária:** seguir para o *direct resolve* (ganho maior, projeto grande: copy
+   precisa ser reimplementado para os formatos usados pelo MGS5) ou para os divisores restantes
+   (teto +4,3%, médio risco).
+2. Investigar o artefato 3D do downscale (transfers MSAA↔1x vistos 7–8×/frame no gameplay,
+   `mode=1` 4x↔1x pitch 13) para habilitar `downscale=2` como opção estável (Switch).
+3. **Itens 4–6 da sequência:** testes, port Android, port Switch.
+4. Manter só otimizações com ganho reproduzível sem regressão (padrão nativo preservado).
 
 ## Critérios de saída (provisórios)
 

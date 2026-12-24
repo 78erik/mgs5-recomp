@@ -65,6 +65,12 @@
   resolution-downscale). Medido: boot **44,6 vs 41,4 fps (+7,7%)**, prólogo **~29,4 vs 28,1 fps
   (+4,5%)** com 3D/HUD corretos, screenshot de boot sem diferenças >30. Resultado negativo
   revertido: limitar `renderArea` de render passes (load/store 3–7× menor) não mudou FPS.
+- **Fase 3 — item 1 "resolve" investigação (2026-12-24, sem código novo):** ablação mostra que o
+  trabalho de compute do dump vale ~10,8% do boot e as divisões restantes dos SPIR-V pré-compilados
+  ~4,3% (teto). Rejeitados: layout GENERAL (−23%), grupo do dump, barreira RAR entre dumps (sem
+  efeito). Memexport usa o caminho síncrono em 92–98% das leituras (~3,6%; exige mudar coerência).
+  Próxima alavanca: direct resolve (+10–15%, projeto grande) — decisão pendente. Ver
+  `docs/PHASE3_PLAN.md`, "Item 1 (continuação 2)".
 - **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), artefato 3D do `resolution_downscale=2` (experimental, padrão nativo) e orçamento de CPU/GPU do Switch; próximas alavancas GPU em `PHASE3_PLAN.md`. Ver `docs/PHASE3_PLAN.md`.
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
