@@ -11,8 +11,9 @@ apenas ganhos reproduzíveis*.
    ver "Item 1 — resolve")*
 2. **queries** — occlusion queries reais. *(verificado: o jogo não usa no trajeto validado; ver
    "Item 2 — queries")*
-3. **resolução** — resolução interna <1×. *(sondagem: área de raster ÷4 = +28,5% no boot; design e
-   bloqueios em "Item 3 — resolução"; implementação estrutural pendente)*
+3. **resolução** — resolução interna <1×. *(implementado como opção experimental
+   `gpu.resolution_downscale=2`, padrão 1/nativo; boot +76%, UI correta; cena 3D do gameplay com
+   artefato em blocos — ver "Item 3 — resolução")*
 4. **testes** — suíte de testes.
 5. **port android** — backend/toolchain Android.
 6. **port switch** — backend libnx/deko3d.
@@ -154,26 +155,35 @@ proporcional a pixels rasterizados (fragment/raster) — há ganho grande em res
 - `scaled_resolve` e `textures_resolution_scaled` são assimétricos (>1 multiplica; <1 precisaria
   dividir no fetch).
 
-**Design mais curto proposto (para etapa própria):** manter EDRAM/resolves em resolução de guest
-(sem mexer nos resolve copy shaders nem nas texturas de guest) e reduzir só os render targets
-host + viewport/scissor:
-1. RTs host com largura/altura ÷2 (`host_extent`/framebuffers ÷2).
-2. `UpdateDynamicState`: viewport/scissor ÷2; `GetHostViewport`: `xy_offset/xy_extent` ÷2 (NDC
-   fica igual).
-3. Dump (`GetDumpPipeline`, SPIR-V gerado em C++): ler o RT host em `source_pixel >> 1`
-   (upscale nearest na escrita do EDRAM); dump/resolve seguem em resolução de guest.
-4. Gerador de transfer: `tile_width/height_samples` ÷2 e `pixels_to_ndc` ajustado; clear rects ÷2.
-5. `host_depth_store`: criar variante meia-res (GLSL via glslang em runtime ou estender gerador).
-6. Setting novo (ex.: `gpu.resolution_downscale = 1|2`, restart), começando só no Vulkan.
-Ganho esperado ≈ +28,5% (fragment) + parte de resolve/dump (não reduzida neste design); validar
-com screenshot pixel-idêntico ao baseline e FPS.
+**Implementação (2026-12-24, `patches/rexglue-mgs5-vulkan-resolution-downscale.patch`):**
+mecanismo **opcional** via novo setting `gpu.resolution_downscale` (Range 1–2, restart; **padrão
+1 = resolução nativa no PC**). Com `2`, os render targets host (imagens, `host_extent`,
+framebuffers) viram `ceil(guest/2)`; viewport/scissor e clear/stencil rects ÷2; o dump lê o RT
+host em `source_pixel >> 1` (upscale nearest na escrita do EDRAM em resolução de guest); o
+gerador de transfer usa tiles `80/2`×`16/2` e `pixels_to_ndc` ÷2; o shader pré-compilado
+`host_depth_store` recebe patch automático dos `OpImageFetch` (coordenadas >> 1). Resolves copy
+e texturas de guest ficam intactos.
+
+Medições com `--gpu.resolution_downscale=2` (Vulkan, Release, RX550):
+- boot/loading: **~73 fps vs 41,4 fps baseline (+76%)**;
+- prólogo jogável: **~44,5 fps vs 28,1 fps baseline (+58%)**;
+- tela de UI do boot (diálogo de autosave): visualmente equivalente ao baseline (borda de texto
+  serrilhada por upscale nearest).
+- **Limitação conhecida:** a cena 3D do prólogo apresenta artefato visual em blocos (~20×16 px);
+  HUD/UI corretos. Causa raiz não investigada a fundo (candidatos: transfers MSAA↔1x e caminhos
+  MSAA/64bpp). Por isso o padrão é 1 (nativo) e o recurso fica experimental/opt-in; útil para o
+  Switch (~480p) quando o artefato 3D for resolvido.
 
 ## Próximo passo concreto
 
-1. **Item 3 — implementar o design de downscale** (multi-sessão; começando no Vulkan).
-2. **Item 1 (continuação possível):** direct resolve de verdade (elimina o dump; teto medido
-   +15,8%) — trabalho grande de shader; D3D12 dump division.
-3. Manter só otimizações com ganho reproduzível sem regressão.
+1. **Otimizações GPU (próximas alavancas):**
+   - *Direct resolve* de verdade (ler o RT host direto para o destino, eliminando o dump;
+     teto medido +15,8% no boot) — trabalho de shader;
+   - investigar/otimizar o **resolve copy** (7,5% do frame) e o **host depth store** (2,1%);
+   - investigar o artefato 3D do downscale (transfers MSAA↔1x foram vistos 7–8×/frame no
+     gameplay: `mode=1` 4x↔1x pitch 13) para habilitar `downscale=2` como opção estável (Switch).
+2. **Itens 4–6 da sequência:** testes, port Android, port Switch.
+3. Manter só otimizações com ganho reproduzível sem regressão (padrão nativo preservado).
 
 ## Critérios de saída (provisórios)
 

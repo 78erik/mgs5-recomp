@@ -1,0 +1,541 @@
+diff --git a/include/rex/gpu/graphics_system.h b/include/rex/gpu/graphics_system.h
+index 3fb2a459..4a37333d 100644
+--- a/include/rex/gpu/graphics_system.h
++++ b/include/rex/gpu/graphics_system.h
+@@ -41,6 +41,10 @@ class REX_GPU_API GraphicsSettings final : public SettingOwner {
+               Range{0.0, 1000.0});
+   REX_SETTING(i32, resolution_scale_x, 1, "Draw resolution scale X", Range{1, 8}, kRestart);
+   REX_SETTING(i32, resolution_scale_y, 1, "Draw resolution scale Y", Range{1, 8}, kRestart);
++  REX_SETTING(i32, resolution_downscale, 1,
++              "Internal resolution downscale divisor (1 = full, 2 = half width and height on "
++              "Vulkan render targets; resolves stay at guest resolution)",
++              Range{1, 2}, kRestart);
+   REX_SETTING(i32, anisotropic_override, 3,
+               "Anisotropic filtering, -1 for the title's choice, 0 for off, 1 to 5 for 1x to 16x",
+               Range{-1, 5});
+diff --git a/src/gpu/xenos/vulkan/command_processor.cpp b/src/gpu/xenos/vulkan/command_processor.cpp
+index 97d4eff5..cbd97e33 100644
+--- a/src/gpu/xenos/vulkan/command_processor.cpp
++++ b/src/gpu/xenos/vulkan/command_processor.cpp
+@@ -872,9 +872,17 @@ bool VulkanCommandProcessor::SetupContext() {
+   }
+ 
+   // Requires the transient descriptor set layouts.
++  u32 draw_resolution_downscale =
++      (draw_resolution_scale_x == 1 && draw_resolution_scale_y == 1)
++          ? GetGraphicsDriver().GetResolutionDownscale()
++          : 1;
++  if (draw_resolution_downscale > 1) {
++    REXGPU_INFO("Vulkan internal resolution downscale: 1/{} (render targets only)",
++                draw_resolution_downscale);
++  }
+   render_target_cache_ = std::make_unique<VulkanRenderTargetCache>(
+       *register_file_, GetXenosSettings(), physical_memory_, draw_resolution_scale_x,
+-      draw_resolution_scale_y, *this);
++      draw_resolution_scale_y, draw_resolution_downscale, draw_resolution_downscale, *this);
+   if (!render_target_cache_->Initialize(shared_memory_binding_count)) {
+     REXGPU_FAIL(false, "Failed to initialize the render target cache");
+   }
+@@ -5341,15 +5349,23 @@ void VulkanCommandProcessor::UpdateDynamicState(
+   const xenos::RegisterFile& regs = *register_file_;
+   u32 draw_resolution_scale_x = texture_cache_ ? texture_cache_->GetDrawResolutionScaleX() : 1;
+   u32 draw_resolution_scale_y = texture_cache_ ? texture_cache_->GetDrawResolutionScaleY() : 1;
++  const u32 draw_resolution_downscale_x =
++      render_target_cache_ ? render_target_cache_->GetResolutionDownscaleX() : 1;
++  const u32 draw_resolution_downscale_y =
++      render_target_cache_ ? render_target_cache_->GetResolutionDownscaleY() : 1;
+ 
+   // Window parameters follow r200UpdateWindow in Mesa's r200_state.c.
+ 
+   VkViewport viewport;
+   if (viewport_info.xy_extent[0] && viewport_info.xy_extent[1]) {
+-    viewport.x = static_cast<f32>(viewport_info.xy_offset[0]);
+-    viewport.y = static_cast<f32>(viewport_info.xy_offset[1]);
+-    viewport.width = static_cast<f32>(viewport_info.xy_extent[0]);
+-    viewport.height = static_cast<f32>(viewport_info.xy_extent[1]);
++    viewport.x = static_cast<f32>(viewport_info.xy_offset[0]) /
++                 static_cast<f32>(draw_resolution_downscale_x);
++    viewport.y = static_cast<f32>(viewport_info.xy_offset[1]) /
++                 static_cast<f32>(draw_resolution_downscale_y);
++    viewport.width = static_cast<f32>(viewport_info.xy_extent[0]) /
++                     static_cast<f32>(draw_resolution_downscale_x);
++    viewport.height = static_cast<f32>(viewport_info.xy_extent[1]) /
++                      static_cast<f32>(draw_resolution_downscale_y);
+   } else {
+     // Vulkan viewport width must be above 0, so an empty viewport moves outside the framebuffer.
+     viewport.x = -1.0f;
+@@ -5367,6 +5383,12 @@ void VulkanCommandProcessor::UpdateDynamicState(
+   scissor.offset[1] *= draw_resolution_scale_y;
+   scissor.extent[0] *= draw_resolution_scale_x;
+   scissor.extent[1] *= draw_resolution_scale_y;
++  scissor.offset[0] /= draw_resolution_downscale_x;
++  scissor.offset[1] /= draw_resolution_downscale_y;
++  scissor.extent[0] =
++      (scissor.extent[0] + draw_resolution_downscale_x - 1) / draw_resolution_downscale_x;
++  scissor.extent[1] =
++      (scissor.extent[1] + draw_resolution_downscale_y - 1) / draw_resolution_downscale_y;
+   VkRect2D scissor_rect;
+   scissor_rect.offset.x = static_cast<i32>(scissor.offset[0]);
+   scissor_rect.offset.y = static_cast<i32>(scissor.offset[1]);
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.cpp b/src/gpu/xenos/vulkan/render_target_cache.cpp
+index 6f27436b..d430b539 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.cpp
++++ b/src/gpu/xenos/vulkan/render_target_cache.cpp
+@@ -158,15 +158,151 @@ const VulkanRenderTargetCache::TransferModeInfo
+         {TransferOutput::kDepth, TransferPipelineLayoutIndex::kDepthAndHostDepthBuffer},
+ };
+ 
++namespace {
++
++/**
++ * Rewrites a SPIR-V shader so every OpImageFetch coordinate is shifted right by shift_log2.
++ * Used for the host depth store shader when render targets are stored at a downscaled resolution,
++ * so it fetches the texel at the downscaled host resolution.
++ */
++std::vector<u32> DownscaleSpirvImageFetchCoordinates(const u32* words, size_t word_count,
++                                                     u32 shift_log2) {
++  std::vector<u32> result(words, words + word_count);
++  if (shift_log2 == 0 || word_count < 5) {
++    return result;
++  }
++  constexpr u32 kSpirvOpTypeInt = 21;
++  constexpr u32 kSpirvOpConstant = 43;
++  constexpr u32 kSpirvOpFunction = 54;
++  constexpr u32 kSpirvOpImageFetch = 95;
++  constexpr u32 kSpirvOpShiftRightLogical = 194;
++
++  u32 uint_type_id = 0;
++  u32 int_type_id = 0;
++  u32 first_function_offset = word_count;
++  for (size_t offset = 5; offset < word_count;) {
++    const u32 instruction = result[offset];
++    const u32 opcode = instruction & 0xffff;
++    const u32 count = instruction >> 16;
++    if (!count || offset + count > word_count) {
++      break;
++    }
++    if (opcode == kSpirvOpTypeInt && count >= 4) {
++      if (result[offset + 2] == 32) {
++        if (result[offset + 3]) {
++          if (!int_type_id) {
++            int_type_id = result[offset + 1];
++          }
++        } else {
++          if (!uint_type_id) {
++            uint_type_id = result[offset + 1];
++          }
++        }
++      }
++    } else if (opcode == kSpirvOpFunction && first_function_offset == word_count) {
++      first_function_offset = offset;
++    }
++    offset += count;
++  }
++  if (!uint_type_id || first_function_offset == word_count) {
++    return result;
++  }
++  // Uint constant with the shift amount.
++  u32 shift_constant_id = 0;
++  for (size_t offset = 5; offset < first_function_offset;) {
++    const u32 instruction = result[offset];
++    const u32 opcode = instruction & 0xffff;
++    const u32 count = instruction >> 16;
++    if (!count || offset + count > word_count) {
++      break;
++    }
++    if (opcode == kSpirvOpConstant && count >= 4 && result[offset + 1] == uint_type_id &&
++        result[offset + 3] == shift_log2) {
++      shift_constant_id = result[offset + 2];
++      break;
++    }
++    offset += count;
++  }
++  if (!shift_constant_id) {
++    if (result[3] == 0xffffffffu) {
++      return result;
++    }
++    shift_constant_id = result[3]++;
++    const u32 constant_words[4] = {(4u << 16) | kSpirvOpConstant, uint_type_id, shift_constant_id,
++                                   shift_log2};
++    result.insert(result.begin() + first_function_offset, constant_words,
++                  constant_words + 4);
++  }
++  // Collect the type ids declared in the shader, to recognize value-producing instructions
++  // (their first operand is a type id) and their result ids.
++  std::vector<u32> type_ids;
++  for (size_t offset = 5; offset < result.size();) {
++    const u32 instruction = result[offset];
++    const u32 opcode = instruction & 0xffff;
++    const u32 count = instruction >> 16;
++    if (!count || offset + count > result.size()) {
++      break;
++    }
++    // OpTypeVoid (19) through OpTypeForwardPointer (39).
++    if (opcode >= 19 && opcode <= 39 && opcode != 39 && count >= 2) {
++      type_ids.push_back(result[offset + 1]);
++    }
++    offset += count;
++  }
++  auto is_type_id = [&](u32 id) {
++    for (u32 type_id : type_ids) {
++      if (type_id == id) {
++        return true;
++      }
++    }
++    return false;
++  };
++  std::vector<std::pair<u32, u32>> defined_result_types;
++  for (size_t offset = 5; offset < result.size();) {
++    const u32 instruction = result[offset];
++    const u32 opcode = instruction & 0xffff;
++    const u32 count = instruction >> 16;
++    if (!count || offset + count > result.size()) {
++      break;
++    }
++    if (opcode == kSpirvOpImageFetch && count >= 5) {
++      const u32 coordinate_id = result[offset + 4];
++      for (const auto& defined : defined_result_types) {
++        if (defined.first == coordinate_id) {
++          // Insert the shift before the fetch and replace the coordinate operand.
++          const u32 new_id = result[3]++;
++          const u32 shift_words[5] = {(5u << 16) | kSpirvOpShiftRightLogical, defined.second,
++                                      new_id, coordinate_id, shift_constant_id};
++          result.insert(result.begin() + offset, shift_words, shift_words + 5);
++          offset += 5;
++          result[offset + 4] = new_id;
++          break;
++        }
++      }
++    } else if (count >= 3 && opcode != kSpirvOpConstant && !(opcode >= 19 && opcode <= 39) &&
++               is_type_id(result[offset + 1])) {
++      defined_result_types.emplace_back(result[offset + 2], result[offset + 1]);
++    }
++    offset += count;
++  }
++  return result;
++}
++
++}  // namespace
++
+ VulkanRenderTargetCache::VulkanRenderTargetCache(const xenos::RegisterFile& register_file,
+                                                  const XenosSettings& settings,
+                                                  IPhysicalMemory& memory,
+                                                  u32 draw_resolution_scale_x,
+                                                  u32 draw_resolution_scale_y,
++                                                 u32 draw_resolution_downscale_x,
++                                                 u32 draw_resolution_downscale_y,
+                                                  VulkanCommandProcessor& command_processor)
+     : RenderTargetCache(register_file, settings, memory, draw_resolution_scale_x,
+                         draw_resolution_scale_y),
+-      command_processor_(command_processor) {}
++      command_processor_(command_processor),
++      draw_resolution_downscale_x_(draw_resolution_downscale_x),
++      draw_resolution_downscale_y_(draw_resolution_downscale_y) {}
+ 
+ VulkanRenderTargetCache::~VulkanRenderTargetCache() {
+   Shutdown(true);
+@@ -628,9 +764,19 @@ bool VulkanRenderTargetCache::Initialize(u32 shared_memory_binding_count) {
+     };
+     for (size_t i = 0; i < rex::CountOf(host_depth_store_shaders); ++i) {
+       const std::pair<const u32*, size_t> host_depth_store_shader = host_depth_store_shaders[i];
++      const u32* host_depth_store_words = host_depth_store_shader.first;
++      size_t host_depth_store_word_count = host_depth_store_shader.second / sizeof(u32);
++      std::vector<u32> downscaled_host_depth_store_words;
++      if (draw_resolution_downscale_x_ > 1) {
++        downscaled_host_depth_store_words = DownscaleSpirvImageFetchCoordinates(
++            host_depth_store_words, host_depth_store_word_count,
++            static_cast<u32>(std::countr_zero(draw_resolution_downscale_x_)));
++        host_depth_store_words = downscaled_host_depth_store_words.data();
++        host_depth_store_word_count = downscaled_host_depth_store_words.size();
++      }
+       VkPipeline host_depth_store_pipeline = gpu::vulkan::objects::CreateComputePipeline(
+-          vulkan_device, host_depth_store_pipeline_layout_, host_depth_store_shader.first,
+-          host_depth_store_shader.second);
++          vulkan_device, host_depth_store_pipeline_layout_, host_depth_store_words,
++          host_depth_store_word_count * sizeof(u32));
+       if (host_depth_store_pipeline == VK_NULL_HANDLE) {
+         REXGPU_ERROR(
+             "VulkanRenderTargetCache: Failed to create the {}-sample host "
+@@ -1750,9 +1896,14 @@ std::unique_ptr<RenderTargetCache::RenderTarget> VulkanRenderTargetCache::Create
+   image_create_info.pNext = nullptr;
+   image_create_info.flags = 0;
+   image_create_info.imageType = VK_IMAGE_TYPE_2D;
+-  image_create_info.extent.width = key.GetWidth() * GetDrawResolutionScaleX();
++  // Guest extent multiplied by the draw resolution scale, then divided by the downscale divisor.
++  image_create_info.extent.width =
++      (key.GetWidth() * GetDrawResolutionScaleX() + draw_resolution_downscale_x_ - 1) /
++      draw_resolution_downscale_x_;
+   image_create_info.extent.height =
+-      GetRenderTargetHeight(key.pitch_tiles_at_32bpp, key.msaa_samples) * GetDrawResolutionScaleY();
++      (GetRenderTargetHeight(key.pitch_tiles_at_32bpp, key.msaa_samples) * GetDrawResolutionScaleY() +
++       draw_resolution_downscale_y_ - 1) /
++      draw_resolution_downscale_y_;
+   image_create_info.extent.depth = 1;
+   image_create_info.mipLevels = 1;
+   image_create_info.arrayLayers = 1;
+@@ -2148,10 +2299,14 @@ VulkanRenderTargetCache::GetHostRenderTargetsFramebuffer(
+     host_extent.height = xenos::kTexture2DCubeMaxWidthHeight;
+   }
+   // Clamp to the device limit, as no attachments impose one when there are none.
+-  host_extent.width = std::min(host_extent.width * GetDrawResolutionScaleX(),
+-                               device_properties.maxFramebufferWidth);
+-  host_extent.height = std::min(host_extent.height * GetDrawResolutionScaleY(),
+-                                device_properties.maxFramebufferHeight);
++  host_extent.width =
++      std::min((host_extent.width * GetDrawResolutionScaleX() + draw_resolution_downscale_x_ - 1) /
++                   draw_resolution_downscale_x_,
++               device_properties.maxFramebufferWidth);
++  host_extent.height =
++      std::min((host_extent.height * GetDrawResolutionScaleY() + draw_resolution_downscale_y_ - 1) /
++                   draw_resolution_downscale_y_,
++               device_properties.maxFramebufferHeight);
+   framebuffer_create_info.width = host_extent.width;
+   framebuffer_create_info.height = host_extent.height;
+   framebuffer_create_info.layers = 1;
+@@ -2472,6 +2627,10 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+ 
+   u32 tile_width_samples = xenos::kEDRAMTileWidthSamples * GetDrawResolutionScaleX();
+   u32 tile_height_samples = xenos::kEDRAMTileHeightSamples * GetDrawResolutionScaleY();
++  // Render target images are stored at the downscaled resolution. The guest-resolution tile
++  // dimensions above are still used for EDRAM buffer addressing.
++  const u32 host_tile_width_samples = tile_width_samples / draw_resolution_downscale_x_;
++  const u32 host_tile_height_samples = tile_height_samples / draw_resolution_downscale_y_;
+ 
+   uint_vector_temp.clear();
+   uint_vector_temp.push_back(0);
+@@ -2483,15 +2642,15 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+                                   uint_vector_temp));
+   spv::Id dest_pixel_x = builder.createCompositeExtract(dest_pixel_coord, type_uint, 0);
+   spv::Id const_dest_tile_width_pixels = builder.makeUintConstant(
+-      tile_width_samples >> (static_cast<u32>(dest_is_64bpp) +
+-                             static_cast<u32>(key.dest_msaa_samples >= xenos::MSAASamples::k4X)));
++      host_tile_width_samples >> (static_cast<u32>(dest_is_64bpp) +
++                                  static_cast<u32>(key.dest_msaa_samples >= xenos::MSAASamples::k4X)));
+   spv::Id dest_tile_index_x =
+       builder.createBinOp(spv::OpUDiv, type_uint, dest_pixel_x, const_dest_tile_width_pixels);
+   spv::Id dest_tile_pixel_x =
+       builder.createBinOp(spv::OpUMod, type_uint, dest_pixel_x, const_dest_tile_width_pixels);
+   spv::Id dest_pixel_y = builder.createCompositeExtract(dest_pixel_coord, type_uint, 1);
+   spv::Id const_dest_tile_height_pixels = builder.makeUintConstant(
+-      tile_height_samples >> static_cast<u32>(key.dest_msaa_samples >= xenos::MSAASamples::k2X));
++      host_tile_height_samples >> static_cast<u32>(key.dest_msaa_samples >= xenos::MSAASamples::k2X));
+   spv::Id dest_tile_index_y =
+       builder.createBinOp(spv::OpUDiv, type_uint, dest_pixel_y, const_dest_tile_height_pixels);
+   spv::Id dest_tile_pixel_y =
+@@ -2711,7 +2870,8 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+ 
+   if (source_is_color != dest_is_color) {
+     // Color and depth or stencil swap 40 sample columns within the source 32bpp tile.
+-    u32 source_32bpp_tile_half_pixels = tile_width_samples >> (1 + source_pixel_width_dwords_log2);
++    u32 source_32bpp_tile_half_pixels =
++        host_tile_width_samples >> (1 + source_pixel_width_dwords_log2);
+     source_tile_pixel_x = builder.createUnaryOp(
+         spv::OpBitcast, type_uint,
+         builder.createBinOp(
+@@ -2751,7 +2911,7 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+           spv::OpIAdd, type_uint,
+           builder.createBinOp(
+               spv::OpIMul, type_uint,
+-              builder.makeUintConstant(tile_width_samples >> source_pixel_width_dwords_log2),
++              builder.makeUintConstant(host_tile_width_samples >> source_pixel_width_dwords_log2),
+               source_tile_index_x),
+           source_tile_pixel_x));
+   spv::Id source_pixel_y_int = builder.createUnaryOp(
+@@ -2759,7 +2919,7 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+       builder.createBinOp(
+           spv::OpIAdd, type_uint,
+           builder.createBinOp(spv::OpIMul, type_uint,
+-                              builder.makeUintConstant(tile_height_samples >>
++                              builder.makeUintConstant(host_tile_height_samples >>
+                                                        static_cast<u32>(key.source_msaa_samples >=
+                                                                         xenos::MSAASamples::k2X)),
+                               source_tile_index_y),
+@@ -3670,7 +3830,7 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+                     builder.createBinOp(
+                         spv::OpIMul, type_uint,
+                         builder.makeUintConstant(
+-                            tile_width_samples >>
++                            host_tile_width_samples >>
+                             static_cast<u32>(key.source_msaa_samples >= xenos::MSAASamples::k4X)),
+                         host_depth_source_tile_index_x),
+                     host_depth_source_tile_pixel_x));
+@@ -3681,7 +3841,7 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+                     builder.createBinOp(
+                         spv::OpIMul, type_uint,
+                         builder.makeUintConstant(
+-                            tile_height_samples >>
++                            host_tile_height_samples >>
+                             static_cast<u32>(key.source_msaa_samples >= xenos::MSAASamples::k2X)),
+                         host_depth_source_tile_index_y),
+                     host_depth_source_tile_pixel_y));
+@@ -3725,6 +3885,18 @@ VkShaderModule VulkanRenderTargetCache::GetTransferShader(TransferShaderKey key)
+                                       type_uint, dest_sample_id, builder.makeUintConstant(1)),
+                   dest_tile_pixel_y, builder.makeUintConstant(1), builder.makeUintConstant(31));
+             }
++            // The EDRAM buffer holds depth at guest resolution; the tile pixel coordinates
++            // above are in the downscaled host pixel space.
++            if (draw_resolution_downscale_x_ > 1) {
++              dest_tile_sample_x =
++                  builder.createBinOp(spv::OpIMul, type_uint, dest_tile_sample_x,
++                                      builder.makeUintConstant(draw_resolution_downscale_x_));
++            }
++            if (draw_resolution_downscale_y_ > 1) {
++              dest_tile_sample_y =
++                  builder.createBinOp(spv::OpIMul, type_uint, dest_tile_sample_y,
++                                      builder.makeUintConstant(draw_resolution_downscale_y_));
++            }
+             spv::Id host_depth_offset = builder.createBinOp(
+                 spv::OpIAdd, type_uint,
+                 builder.createBinOp(
+@@ -4167,14 +4339,20 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
+   bool resolve_clear_needed = render_target_resolve_clear_values && resolve_clear_rectangle;
+   VkClearRect resolve_clear_rect;
+   if (resolve_clear_needed) {
+-    resolve_clear_rect.rect.offset.x =
+-        static_cast<i32>(resolve_clear_rectangle->x_pixels * GetDrawResolutionScaleX());
+-    resolve_clear_rect.rect.offset.y =
+-        static_cast<i32>(resolve_clear_rectangle->y_pixels * GetDrawResolutionScaleY());
++    resolve_clear_rect.rect.offset.x = static_cast<i32>(
++        resolve_clear_rectangle->x_pixels * GetDrawResolutionScaleX() /
++        draw_resolution_downscale_x_);
++    resolve_clear_rect.rect.offset.y = static_cast<i32>(
++        resolve_clear_rectangle->y_pixels * GetDrawResolutionScaleY() /
++        draw_resolution_downscale_y_);
+     resolve_clear_rect.rect.extent.width =
+-        resolve_clear_rectangle->width_pixels * GetDrawResolutionScaleX();
++        (resolve_clear_rectangle->width_pixels * GetDrawResolutionScaleX() +
++         draw_resolution_downscale_x_ - 1) /
++        draw_resolution_downscale_x_;
+     resolve_clear_rect.rect.extent.height =
+-        resolve_clear_rectangle->height_pixels * GetDrawResolutionScaleY();
++        (resolve_clear_rectangle->height_pixels * GetDrawResolutionScaleY() +
++         draw_resolution_downscale_y_ - 1) /
++        draw_resolution_downscale_y_;
+     resolve_clear_rect.baseArrayLayer = 0;
+     resolve_clear_rect.layerCount = 1;
+   }
+@@ -4546,14 +4724,20 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
+           for (u32 j = 0; j < transfer_stencil_clear_rectangle_count; ++j) {
+             const Transfer::Rectangle& stencil_clear_rectangle =
+                 transfer_stencil_clear_rectangles[j];
+-            stencil_clear_rect_write_ptr->rect.offset.x =
+-                static_cast<i32>(stencil_clear_rectangle.x_pixels * GetDrawResolutionScaleX());
+-            stencil_clear_rect_write_ptr->rect.offset.y =
+-                static_cast<i32>(stencil_clear_rectangle.y_pixels * GetDrawResolutionScaleY());
++            stencil_clear_rect_write_ptr->rect.offset.x = static_cast<i32>(
++                stencil_clear_rectangle.x_pixels * GetDrawResolutionScaleX() /
++                draw_resolution_downscale_x_);
++            stencil_clear_rect_write_ptr->rect.offset.y = static_cast<i32>(
++                stencil_clear_rectangle.y_pixels * GetDrawResolutionScaleY() /
++                draw_resolution_downscale_y_);
+             stencil_clear_rect_write_ptr->rect.extent.width =
+-                stencil_clear_rectangle.width_pixels * GetDrawResolutionScaleX();
++                (stencil_clear_rectangle.width_pixels * GetDrawResolutionScaleX() +
++                 draw_resolution_downscale_x_ - 1) /
++                draw_resolution_downscale_x_;
+             stencil_clear_rect_write_ptr->rect.extent.height =
+-                stencil_clear_rectangle.height_pixels * GetDrawResolutionScaleY();
++                (stencil_clear_rectangle.height_pixels * GetDrawResolutionScaleY() +
++                 draw_resolution_downscale_y_ - 1) /
++                draw_resolution_downscale_y_;
+             stencil_clear_rect_write_ptr->baseArrayLayer = 0;
+             stencil_clear_rect_write_ptr->layerCount = 1;
+             ++stencil_clear_rect_write_ptr;
+@@ -4574,10 +4758,12 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
+       transfer_viewport.minDepth = 0.0f;
+       transfer_viewport.maxDepth = 1.0f;
+       command_processor_.SetViewport(transfer_viewport);
+-      f32 pixels_to_ndc_x =
+-          (2.0f / transfer_viewport.width) * static_cast<f32>(GetDrawResolutionScaleX());
+-      f32 pixels_to_ndc_y =
+-          (2.0f / transfer_viewport.height) * static_cast<f32>(GetDrawResolutionScaleY());
++      f32 pixels_to_ndc_x = (2.0f / transfer_viewport.width) *
++                            static_cast<f32>(GetDrawResolutionScaleX()) /
++                            static_cast<f32>(draw_resolution_downscale_x_);
++      f32 pixels_to_ndc_y = (2.0f / transfer_viewport.height) *
++                            static_cast<f32>(GetDrawResolutionScaleY()) /
++                            static_cast<f32>(draw_resolution_downscale_y_);
+       VkRect2D transfer_scissor;
+       transfer_scissor.offset.x = 0;
+       transfer_scissor.offset.y = 0;
+@@ -5167,6 +5353,16 @@ VkPipeline VulkanRenderTargetCache::GetDumpPipeline(DumpPipelineKey key) {
+               draw_state::GetD3D10SampleIndexForGuest2xMSAA(0, msaa_2x_attachments_supported_)));
+     }
+   }
++  if (draw_resolution_downscale_x_ > 1) {
++    source_pixel_x = builder.createBinOp(
++        spv::OpShiftRightLogical, type_uint, source_pixel_x,
++        builder.makeUintConstant(static_cast<u32>(std::countr_zero(draw_resolution_downscale_x_))));
++  }
++  if (draw_resolution_downscale_y_ > 1) {
++    source_pixel_y = builder.createBinOp(
++        spv::OpShiftRightLogical, type_uint, source_pixel_y,
++        builder.makeUintConstant(static_cast<u32>(std::countr_zero(draw_resolution_downscale_y_))));
++  }
+ 
+   spv::Id packed[2] = {};
+   spv::Builder::TextureParameters source_texture_parameters = {};
+diff --git a/src/gpu/xenos/vulkan/render_target_cache.h b/src/gpu/xenos/vulkan/render_target_cache.h
+index 2df0a463..ace49524 100644
+--- a/src/gpu/xenos/vulkan/render_target_cache.h
++++ b/src/gpu/xenos/vulkan/render_target_cache.h
+@@ -78,9 +78,14 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+ 
+   VulkanRenderTargetCache(const xenos::RegisterFile& register_file, const XenosSettings& settings,
+                           IPhysicalMemory& memory, u32 draw_resolution_scale_x,
+-                          u32 draw_resolution_scale_y, VulkanCommandProcessor& command_processor);
++                          u32 draw_resolution_scale_y, u32 draw_resolution_downscale_x,
++                          u32 draw_resolution_downscale_y,
++                          VulkanCommandProcessor& command_processor);
+   ~VulkanRenderTargetCache();
+ 
++  u32 GetResolutionDownscaleX() const { return draw_resolution_downscale_x_; }
++  u32 GetResolutionDownscaleY() const { return draw_resolution_downscale_y_; }
++
+   /**
+    * @param shared_memory_binding_count Count checked against the storage buffer limit.
+    */
+@@ -825,6 +830,9 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
+   bool depth_float24_round_ = false;
+   bool depth_float24_convert_in_pixel_shader_ = false;
+ 
++  u32 draw_resolution_downscale_x_ = 1;
++  u32 draw_resolution_downscale_y_ = 1;
++
+   bool msaa_2x_attachments_supported_ = false;
+   bool msaa_2x_no_attachments_supported_ = false;
+   bool color_16bit_transfer_uint_formats_supported_ = true;
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.cpp b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+index 6fe403e1..9948932e 100644
+--- a/src/gpu/xenos/xenos_graphics_driver_base.cpp
++++ b/src/gpu/xenos/xenos_graphics_driver_base.cpp
+@@ -127,6 +127,11 @@ u32 XenosGraphicsDriverBase::GetResolutionScaleY() const {
+       1, graphics_settings_ != nullptr ? graphics_settings_->resolution_scale_y.Get() : 1));
+ }
+ 
++u32 XenosGraphicsDriverBase::GetResolutionDownscale() const {
++  return static_cast<u32>(std::clamp<i32>(
++      graphics_settings_ != nullptr ? graphics_settings_->resolution_downscale.Get() : 1, 1, 2));
++}
++
+ i32 XenosGraphicsDriverBase::GetAnisotropicOverride() const {
+   return graphics_settings_ != nullptr ? graphics_settings_->anisotropic_override.Get() : 3;
+ }
+diff --git a/src/gpu/xenos/xenos_graphics_driver_base.h b/src/gpu/xenos/xenos_graphics_driver_base.h
+index 4892b3eb..f41097d3 100644
+--- a/src/gpu/xenos/xenos_graphics_driver_base.h
++++ b/src/gpu/xenos/xenos_graphics_driver_base.h
+@@ -126,6 +126,13 @@ class REX_GPU_XENOS_API XenosGraphicsDriverBase : public IXenosGraphicsDriver,
+    */
+   u32 GetResolutionScaleY() const;
+ 
++  /**
++   * Reads gpu.resolution_downscale.
++   *
++   * @return The internal resolution downscale divisor, 1 or 2.
++   */
++  u32 GetResolutionDownscale() const;
++
+   /**
+    * Reads gpu.anisotropic_override.
+    *

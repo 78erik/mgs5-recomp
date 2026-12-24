@@ -80,6 +80,39 @@ Aplicar (no checkout do SDK, antes ou depois dos demais; arquivos disjuntos):
 git -C G:\tools\rexglue-sdk apply G:\pro\recomp\patches\rexglue-mgs5-vulkan-dump-source-tiles.patch
 ```
 
+## `rexglue-mgs5-vulkan-resolution-downscale.patch` (manter; experimental, padrão desligado)
+
+Mecanismo **opcional** de resolução interna <1× (só Vulkan). Novo setting
+`gpu.resolution_downscale` (1 = nativo, padrão; 2 = metade de largura e altura nos render targets
+host; EDRAM/resolves/texturas continuam em resolução de guest). Aplicar **depois** do patch
+`rexglue-mgs5-vulkan-dump-source-tiles.patch` (para os mesmos arquivos de render target cache):
+
+```powershell
+git -C G:\tools\rexglue-sdk apply G:\pro\recomp\patches\rexglue-mgs5-vulkan-dump-source-tiles.patch
+git -C G:\tools\rexglue-sdk apply G:\pro\recomp\patches\rexglue-mgs5-vulkan-resolution-downscale.patch
+```
+
+O que muda:
+- `include/rex/gpu/graphics_system.h`, `src/gpu/xenos/xenos_graphics_driver_base.{h,cpp}`: setting
+  `gpu.resolution_downscale` (Range 1–2, restart) e getter `GetResolutionDownscale()`.
+- `src/gpu/xenos/vulkan/render_target_cache.{h,cpp}`: imagens de render target e
+  `host_extent`/framebuffers em `ceil(guest / downscale)`; shader de dump lê o RT host em
+  `source_pixel >> log2(downscale)` (upscale nearest para o EDRAM em resolução de guest);
+  gerador de transfer usa tiles `80/downscale`×`16/downscale` (coordenadas de imagem host) e
+  `pixels_to_ndc` ajustado; clear/stencil rects ÷ downscale; `host_depth_store` (SPIR-V
+  pré-compilado) recebe patch automático dos `OpImageFetch` (coordenadas >> log2).
+- `src/gpu/xenos/vulkan/command_processor.cpp`: viewport/scissor ÷ downscale no
+  `UpdateDynamicState`; passa o fator ao cache.
+
+Status/medições (boot/loading 1280×720, vsync off, Release, i3-10100F + RX550):
+- `downscale=2`: **~73 fps vs 41,4 fps baseline (+76%)** no boot/loading; tela de UI (diálogo de
+  autosave) visualmente equivalente ao baseline (borda de texto serrilhada por upscale nearest).
+  Prólogo: ~44,5 fps vs 28,1 baseline (+58%).
+- **Limitação conhecida:** a cena 3D do gameplay apresenta artefato visual em blocos (~20×16 px)
+  com `downscale=2` (a UI/HUD fica correta); causa raiz não investigada a fundo (candidatos:
+  transfers MSAA↔1x e/ou MSAA/formatos 64bpp). Por isso o padrão é **1 (nativo no PC)**; útil no
+  futuro para o Switch (alvo ~480p). Ativar só em teste: `--gpu.resolution_downscale=2`.
+
 ## Instrumentação temporária (removida na limpeza da Fase 2)
 
 Durante 2C–2E o SDK local teve instrumentação temporária para diagnóstico/automação:

@@ -102,6 +102,11 @@ no backend D3D12 (1280×720, vsync off, i3-10100F + RX550, Release): boot/loadin
 prólogo jogável **19,05 → 27,30 fps** (+43%; CPU 592% → 541%). Sem a opção (para comparar/validar):
 `--gpu.xenos.execute_unclipped_draw_vs_on_cpu=false` (a CLI tem precedência sobre o arquivo).
 
+Opcional/experimental (Vulkan): `--gpu.resolution_downscale=2` reduz pela metade a resolução
+interna dos render targets host (resolves/texturas seguem em resolução de guest). Medido:
+boot/loading ~41,4 → ~73 fps (+76%), prólogo ~28,1 → ~44,5 fps (+58%); porém a cena 3D do gameplay
+apresenta artefato visual em blocos (UI correta), então o padrão é 1 (resolução nativa no PC).
+
 ## Instrumentação (removida)
 
 O harness temporário de diagnóstico (`REX_TEST_AUTO_*`, `REX_TEST_AUTO_KEYBOARD_TEXT`,
