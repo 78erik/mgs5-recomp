@@ -357,14 +357,48 @@ Leitura: o custo vem da alternância de MSAA sobre o mesmo depth, que o jogo faz
 Cada troca copia o depth inteiro (~585 tiles). Reduzir de forma exata exige mudar quando a conversão
 acontece (lazy), o que é um projeto maior, ou tornar o shader de conversão MSAA↔1x mais barato.
 
+## Decomposição do custo do ping-pong de depth (2026-12-24)
+
+Ablação com flag temporária (`TEMP_ABLATE_DEPTH_DRAW`, só para medir, revertida) no boot:
+
+| Ablação | Boot (fps) | Custo no frame |
+|---|---|---|
+| Base | 44,6 | — |
+| Pular só os `CmdVkDraw` dos transfers de depth (barreiras, binds e render pass mantidos) | 50,0 | ~2,4 ms (~11%) |
+| Pular todo o ownership de depth (ablação anterior, inclui barreiras) | 51,7 | ~3,1 ms (~14%) |
+
+- ~77% do custo de depth está nos draws de transfer. Os ~0,7 ms restantes são barreiras, transições
+  e troca de render pass.
+- O device expõe `VK_EXT_shader_stencil_export` (`need_stencil_bit_draws=false`), então não há 8 draws
+  por bit de stencil. Essa hipótese foi descartada.
+- Transfers de depth usam dynamic rendering com LOAD/STORE sobre o `host_extent` inteiro do framebuffer.
+  Hipótese (não medida): o custo está nas invocações do fragment shader (uma por amostra com
+  sample-rate shading) e não em largura de banda, que o tráfego estimado (dezenas de MB por frame) não
+  explica sozinho.
+
+Cobertura real do draw dentro da banda transferida:
+- A scissor de tela não serve como medida: `PA_SC_SCREEN_SCISSOR` cobre a banda inteira (100% de
+  cobertura em todos os draws com transfer de depth, ~48 mil eventos no boot).
+- Os transfers sempre começam na tile 0 (`ChangeOwnership(key, 0, len)`): a banda vai da linha 0 até
+  `EstimateMaxY`. O estimador (`draw_extent_estimator.cpp`) só dá o limite superior de Y; não há limite
+  inferior. Transfer parcial (só as linhas que o draw toca) exige um estimador de Y mínimo conservador
+  e ownership por faixa de linhas. É um projeto de correção crítica, e o ganho ainda não foi medido.
+
+Conclusão: o teto do ping-pong é ~2,4 ms (~11%), multiplicado pela fração de linhas da banda que o draw
+não toca (desconhecida). Nada foi implementado nesta etapa. O código foi revertido (SDK no estado de
+patches, DLLs reconstruídas e sem logger).
+
 ## Próximo passo concreto
 
-1. **Decisão pendente:** atacar o custo do ping-pong de MSAA no depth (~3,1 ms; lazy ou shader de
-   conversão, projeto maior) ou seguir para os itens 4–6.
-2. Divisores restantes dos SPIR-V pré-compilados (teto +4,3%, médio risco) continuam como alternativa.
-3. Artefato 3D do `resolution_downscale=2`: adiado por decisão do usuário (ver `PROJECT_STATE.md`).
-4. **Itens 4–6 da sequência:** testes, port Android, port Switch.
-5. Manter só otimizações com ganho reproduzível sem regressão (padrão nativo preservado).
+1. **Transfer parcial de depth por faixa de linhas:** primeiro medir a fração de linhas tocadas por draw
+   (exige limite inferior de Y, por exemplo medido via VS na CPU ou readback de amostra), depois decidir.
+   Projeto grande, risco de correção.
+2. Não testado: LOAD/STORE do render pass de transfer sobre o `host_extent` inteiro. Para draws, o teste de
+   `renderArea` não mudou FPS; para transfers, não foi medido.
+3. Divisores restantes dos SPIR-V pré-compilados (teto +4,3%, médio risco) continuam como alternativa.
+4. Artefato 3D do `resolution_downscale=2`: adiado por decisão do usuário (ver `PROJECT_STATE.md`).
+5. **Itens 4–6 da sequência:** testes, port Android, port Switch.
+6. Manter só otimizações com ganho reproduzível sem regressão (padrão nativo preservado).
 
 ## Critérios de saída (provisórios)
 

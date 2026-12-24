@@ -85,6 +85,10 @@
   base/pitch/formato, sem escrita de depth ou stencil) pulou 0 de 30.000 transfers, porque o stencil
   ligado invalida todo candidato. Teto inseguro (só `z_write`, 21% pulados) deu 44,5 → 44,6 fps, sem
   ganho medível. Revertido. Ver `docs/PHASE3_PLAN.md`, "Origem dos transfers grandes".
+- **Fase 3 — ping-pong de depth decomposto (2026-12-24, sem código novo):** pular só os draws dos transfers
+  de depth dá 44,6 → 50,0 fps (~2,4 ms de ~3,1 ms). A scissor não limita a cobertura, e os transfers
+  começam na linha 0 com limite só superior de Y. Transfer parcial por faixa de linhas é o projeto
+  candidato, mas precisa de limite inferior de Y. Ver `docs/PHASE3_PLAN.md`, "Decomposição do custo".
 - **Aberto:** passada manual opcional com controle físico; port ARM64/Switch real (host/VM Linux ARM64 nativo, Android com Clang ≥20 + camada Android, backend libnx/deko3d), artefato 3D do `resolution_downscale=2` (experimental, padrão nativo) e orçamento de CPU/GPU do Switch; próximas alavancas GPU em `PHASE3_PLAN.md`. Ver `docs/PHASE3_PLAN.md`.
 
 _O runtime custom legado (`src/main.cpp` + `src/hle_stubs.cpp`, headless) permanece como
