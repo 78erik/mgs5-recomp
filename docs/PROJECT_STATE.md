@@ -139,3 +139,12 @@ Verified flow (Debug build, 2026-12-20):
 
 ## Crashes
 See `docs/CRASH_TRIAGE.md`. No active crash in the verified boot-to-mission path.
+
+
+## Atualização 2026-12-25 — depth 1x↔4x lazy/cached
+
+Implementado no SDK (`G:\tools\rexglue-sdk`) como otimização estrutural "não segura"
+(`gpu.xenos.depth_msaa_lazy_conversion`, padrão true): trocas de ownership de depth entre
+RTs 1x/4x MSAA (mesma base/pitch/formato) não emitem transfer e ambas as representações
+são mantidas em cache. Elimina o ping-pong de depth (~62% dos tiles transferidos). A/B e
+rollback via cvar. Documentado em `docs/PHASE3_PLAN.md`.

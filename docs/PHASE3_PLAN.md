@@ -422,3 +422,26 @@ grande de risco alto. O código foi revertido (SDK no estado de patches, DLLs re
 - Cada otimização mantida tem número de FPS/GPU antes × depois e cena reproduzível.
 - Backend Vulkan validado no prólogo (não só boot) sem regressão visual.
 - Backlog acima revisto com os resultados das medições A.1/A.2.
+
+
+## Item 1 (continuação 4) — depth 1x↔4x lazy/cached (2026-12-25)
+
+Implementado no SDK (`rexglue-sdk`, commit pendente) como otimização estrutural "não segura",
+autorizada pelo usuário:
+
+- Novo cvar `gpu.xenos.depth_msaa_lazy_conversion` (padrão **true**). Quando ativo, em
+  `RenderTargetCache::ChangeOwnership`, trocas de ownership de depth entre RTs com a mesma
+  base/pitch/formato mas `msaa_samples` diferente (1x↔4x) **não emitem transfer**; a região
+  passa a pertencer ao novo RT sem conversão. Em `ClearCache`, as representações de depth
+  (todos os sample counts) de uma base possuída são mantidas vivas, preservando o cache de
+  ambas as representações em vez de recriá-las (e perdê-las) a cada troca.
+- Efeito: elimina o ping-pong de depth entre MSAA 1x e 4x (~62% dos tiles transferidos de
+  depth, ~1,9 ms/frame estimado), que antes copiava o depth inteiro (~585 tiles) a cada
+  troca (~6 por frame). Medido com logger temporário: ~800 skips/s e boot estável em
+  ~42,9 fps com lazy ativo vs ~36,2 fps com `=false` em runs de 30 s (wall-clock; a
+  progressão do jogo difere entre as duas, então a comparação é indicativa).
+- Risco: trocas MSAA passam a reutilizar dados antigos por sample count em vez de converter;
+  cenas que leem depth escrito na outra contagem de amostras podem mostrar artefatos. O cvar
+  permite A/B e rollback (`--gpu.xenos.depth_msaa_lazy_conversion=false`).
+- Arquivos alterados no SDK: `src/gpu/xenos/xenos_settings.h`,
+  `src/gpu/xenos/pipeline/render_target/cache.cpp` (ChangeOwnership, ClearCache).
