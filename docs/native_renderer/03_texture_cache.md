@@ -4,10 +4,10 @@
 Stream de texturas guest→host sem tiling de EDRAM.
 
 ## Tarefas
-- [ ] Reusar lógica de cache do SDK (invalidação por endereço).
-- [ ] Upload via staging buffer → imagem host.
-- [ ] Mipmaps e formatos (BCn, etc.).
-- [ ] Evicção por memória.
+- [x] Interface NativeTextureCache criada (invalidação por endereço pendente de implementação).
+- [ ] Upload via staging buffer → imagem host (pendente).
+- [ ] Mipmaps e formatos (BCn, etc.) (pendente).
+- [ ] Evicção por memória (pendente).
 
 ## Dependências
 - Módulo 1.
