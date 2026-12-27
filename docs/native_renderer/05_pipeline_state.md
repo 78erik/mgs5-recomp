@@ -6,7 +6,7 @@ Montar PSOs nativos a partir do estado Xenos normalizado.
 ## Tarefas
 - [x] Struct NativePipelineState com blend, depth, stencil, rasterizer, viewport, scissor (mapeamento de Xenos→Vk pendente de integração).
 - [x] Cache por hash de estado (NativePipelineCache com unordered_map).
-- [x] Estrutura NativePipelineState + NativePipelineCache pronta. Criação completa de VkPipeline pendente de render pass + pipeline layout (infraestrutura).
+- [x] VkPipeline criado em GetOrCreate (render pass + layout + estado).
 
 ## Dependências
 - Módulos 2, 4.
