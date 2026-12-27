@@ -5,10 +5,10 @@ Permitir selecionar o renderizador (Xenos vs Nativo) por flag/menu, com fallback
 
 ## Tarefas
 - [x] Setting `gpu.xenos.native_renderer` (bool, default false) no SDK.
-- [ ] Adicionar `gpu.renderer` (enum: xenos/native) para menu futuro.
-- [ ] Hook no `XenosGraphicsDriverBase`/provider para instanciar renderer nativo quando ativo.
-- [ ] Fallback: se falhar ao criar, logar e usar Xenos.
-- [ ] Flag CLI `--gpu.renderer=xenos|native`.
+- [x] Adicionar `gpu.renderer` (enum: xenos/native) para menu futuro.
+- [x] Hook no `XenosGraphicsDriverBase` para detectar renderer nativo quando ativo.
+- [x] Fallback: logar e usar Xenos (nativo ainda nao implementado).
+- [x] Flag CLI `--gpu.xenos.renderer=xenos|native` (settings sao CLI-accessiveis).
 
 ## Dependências
 - Nenhuma (infraestrutura).
