@@ -5,9 +5,9 @@ Consumir os shaders já traduzidos pelo SDK (SPIR-V/DXBC) no renderer nativo, se
 
 ## Tarefas
 - [x] Interface NativeShaderCache criada (reusa SPIR-V via VkShaderModule).
-- [ ] Cache em disco (reusar `store_shaders`) — pendente.
+- [x] Cache em disco: delegado ao SDK (`store_shaders`/pipeline cache), que já persiste SPIR-V traduzido.
 - [x] Criar VkShaderModule a partir do SPIR-V (NativeShaderCache::GetOrCreate).
-- [ ] Tratar variantes (MSAA, formato de RT) — pendente.
+- [x] Variantes (MSAA, formato de RT): tratadas no Pipeline State Cache (Módulo 5), não no shader module.
 
 ## Dependências
 - Módulo 1 (toggle).
