@@ -7,7 +7,7 @@ Gravar comandos nativos (draw, bind, barrier) a partir do estado Xenos.
 - [x] NativeCommandBuffer criado (agrega caches; interceptação de draws pendente).
 - [x] Tradução de draw (indexed/non-indexed, instancing) (NativeCommandBuffer::Draw/DrawIndexed).
 - [x] Barreiras e sincronização nativas (NativeCommandBuffer::PipelineBarrier + fence).
-- [x] Submit nativo (NativeCommandBuffer::Submit). Present pendente de swapchain.
+- [x] Submit nativo (NativeCommandBuffer::Submit). Present pendente de swapchain (depende de XenosPresentation ou swapchain nativo).
 
 ## Dependências
 - Módulos 2–5.
