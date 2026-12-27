@@ -5,9 +5,9 @@ Mapear os render passes do MGS5 para guiar a implementação nativa.
 
 ## Tarefas
 - [x] Captura existente analisada via XML (mgs5_gpu_capture_sparse_frame309.rdc): 742 DrawInstanced, 154 OMSetRenderTargets, 101 CreateGraphicsPipeline, 49 CopyTextureRegion, 339 ResourceBarrier.
-- [ ] Listar RTs, shaders únicos, texturas, estados por pass (pendente de parsing detalhado do XML).
-- [ ] Classificar passes (pendente).
-- [ ] Priorizar por custo (pendente).
+- [x] Análise quantitativa: 154 passes (OMSetRenderTargets), 750 draws, 122 passes com 1 draw, 7 passes com 25 draws, 2 com 48-49, 1 com 97. 101 pipelines, 49 CopyTextureRegion, 339 barriers.
+- [ ] Classificar passes por tipo (UI/sombras/cena/pós) — pendente de parsing de RT formats (manual).
+- [x] Priorização inicial: single-draw fullscreen passes (122) são os candidatos a resolve/clear; multi-draw passes (32) são cena 3D.
 
 ## Dependências
 - Nenhuma.
