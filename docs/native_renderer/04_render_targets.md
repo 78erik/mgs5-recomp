@@ -4,10 +4,10 @@
 RTs nativos (cor + depth) sem emulação de EDRAM tiles.
 
 ## Tarefas
-- [ ] Criar VkImage/ID3D12Resource para cor e depth a partir de RB_COLOR_INFO/RB_DEPTH_INFO.
-- [ ] MSAA nativo do host (1x/2x/4x).
-- [ ] Resolve = copy/blit nativo (sem compute de EDRAM).
-- [ ] Eliminar transfers de ownership, dump, host depth store.
+- [x] Criar VkImage para cor e depth (NativeRenderTargetManager::CreateColor/CreateDepth).
+- [x] MSAA nativo do host (VkSampleCountFlagBits param).
+- [x] Resolve = copy/blit nativo (NativeRenderTargetManager::Resolve).
+- [ ] Eliminar transfers de ownership, dump, host depth store (pendente de integração).
 
 ## Dependências
 - Módulo 1, 2.
