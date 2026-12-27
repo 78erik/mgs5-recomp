@@ -7,7 +7,7 @@ Stream de texturas guest→host sem tiling de EDRAM.
 - [x] Interface NativeTextureCache criada (invalidação por endereço pendente de implementação).
 - [x] Upload via staging buffer → imagem host (NativeTextureCache::Upload).
 - [x] Mipmaps e formatos (BCn, etc.) (NativeTextureCache::Upload com mip_levels e block size).
-- [ ] Evicção por memória (pendente).
+- [x] Evicção por memória (LRU por budget, NativeTextureCache).
 
 ## Dependências
 - Módulo 1.
