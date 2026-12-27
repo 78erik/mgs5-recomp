@@ -4,9 +4,9 @@
 Montar PSOs nativos a partir do estado Xenos normalizado.
 
 ## Tarefas
-- [ ] Mapear blend, depth, stencil, rasterizer, viewport, scissor → PSO nativo.
-- [ ] Cache por hash de estado (reusar padrão do SDK).
-- [ ] Recompilar PSO em caso de miss (async opcional).
+- [x] Struct NativePipelineState com blend, depth, stencil, rasterizer, viewport, scissor (mapeamento de Xenos→Vk pendente de integração).
+- [x] Cache por hash de estado (NativePipelineCache com unordered_map).
+- [ ] Recompilar PSO em caso de miss (async opcional) (pendente: criação de VkPipeline).
 
 ## Dependências
 - Módulos 2, 4.
