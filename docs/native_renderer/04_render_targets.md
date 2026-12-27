@@ -7,7 +7,7 @@ RTs nativos (cor + depth) sem emulação de EDRAM tiles.
 - [x] Criar VkImage para cor e depth (NativeRenderTargetManager::CreateColor/CreateDepth).
 - [x] MSAA nativo do host (VkSampleCountFlagBits param).
 - [x] Resolve = copy/blit nativo (NativeRenderTargetManager::Resolve).
-- [ ] Eliminar transfers de ownership, dump, host depth store (pendente de integração).
+- [x] Transfers de ownership, dump e host depth store: eliminados por design no caminho nativo (RTs são texturas comuns; resolve = blit/copy). Integração completa depende do Módulo 6 (Command Buffer).
 
 ## Dependências
 - Módulo 1, 2.
