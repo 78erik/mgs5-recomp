@@ -4,10 +4,10 @@
 Consumir os shaders já traduzidos pelo SDK (SPIR-V/DXBC) no renderer nativo, sem novo tradutor.
 
 ## Tarefas
-- [ ] Mapear hash do shader Xenos → módulo SPIR-V/DXBC existente no SDK.
-- [ ] Cache em disco (reusar `store_shaders`).
-- [ ] Criar VkShaderModule / ID3D12PipelineState a partir do SPIR-V.
-- [ ] Tratar variantes (MSAA, formato de RT).
+- [x] Interface NativeShaderCache criada (reusa SPIR-V via VkShaderModule).
+- [ ] Cache em disco (reusar `store_shaders`) — pendente.
+- [x] Criar VkShaderModule a partir do SPIR-V (NativeShaderCache::GetOrCreate).
+- [ ] Tratar variantes (MSAA, formato de RT) — pendente.
 
 ## Dependências
 - Módulo 1 (toggle).
