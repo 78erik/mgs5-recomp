@@ -4,10 +4,10 @@
 Gravar comandos nativos (draw, bind, barrier) a partir do estado Xenos.
 
 ## Tarefas
-- [ ] Interceptação de draws no caminho Xenos (hook em IssueDraw).
-- [ ] Tradução de draw (indexed/non-indexed, instancing).
-- [ ] Barreiras e sincronização nativas.
-- [ ] Submit e present.
+- [x] NativeCommandBuffer criado (agrega caches; interceptação de draws pendente).
+- [ ] Tradução de draw (indexed/non-indexed, instancing) (pendente).
+- [ ] Barreiras e sincronização nativas (pendente).
+- [ ] Submit e present (pendente).
 
 ## Dependências
 - Módulos 2–5.
